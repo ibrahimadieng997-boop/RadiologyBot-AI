@@ -661,7 +661,7 @@ import base64
 
 # ----------------------------- CONFIGURATION -----------------------------
 st.set_page_config(page_title="RadiologyAI | Assistant de radiologie", page_icon="🩻", layout="wide", initial_sidebar_state="expanded")
-for key in ("OLLAMA_BASE_URL", "QDRANT_URL", "QDRANT_API_KEY", "GEMINI_API_KEY", "MODELE_CHAT", "MODELE_GEMINI", "MODELE_LLM", "MODELE_EMBED", "COLLECTION", "MODELE_WOLOF_OLLAMA", "MODELE_GEMINI_SECOURS", "MODELE_SECOURS", "TOP_K", "NOM_HOPITAL"):
+for key in ("OLLAMA_BASE_URL", "QDRANT_URL", "QDRANT_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "MODELE_GROQ", "MODELE_TRANSCRIPTION_GROQ", "MODELE_CHAT", "MODELE_GEMINI", "MODELE_LLM", "MODELE_EMBED", "COLLECTION", "MODELE_WOLOF_OLLAMA", "MODELE_GEMINI_SECOURS", "MODELE_SECOURS", "TOP_K", "NOM_HOPITAL"):
     try:
         value = st.secrets.get(key)
         if value is not None and str(value).strip(): os.environ[key] = str(value).strip()
@@ -671,6 +671,9 @@ HOSPITAL = os.getenv("NOM_HOPITAL", "Hôpital Régional de Thiès")
 OLLAMA_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 QDRANT_URL = os.getenv("QDRANT_URL", "").strip(); QDRANT_KEY = os.getenv("QDRANT_API_KEY", "").strip()
 GEMINI_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GROQ_KEY = os.getenv("GROQ_API_KEY", "").strip()
+MODEL_GROQ = os.getenv("MODELE_GROQ", "qwen/qwen3.8-27b").strip()
+MODEL_GROQ_STT = os.getenv("MODELE_TRANSCRIPTION_GROQ", "whisper-large-v3-turbo").strip()
 # MODELE_LLM est le nom principal utilisé dans les secrets.
 # MODELE_GEMINI reste accepté pour compatibilité avec l'ancienne configuration.
 MODEL_GEMINI = os.getenv(
@@ -769,48 +772,60 @@ def _gemini_client():
     return genai.Client(api_key=GEMINI_KEY)
 
 
-def gemini_generate(system_prompt, prompt):
-    """Gemini principal, Gemini secondaire, puis Gemma texte. Pas de boucle de retry sur quota."""
-    from google.genai import types
-    client = _gemini_client()
-    models = list(dict.fromkeys(m.strip() for m in (MODEL_GEMINI, MODEL_GEMINI_BACKUP, MODEL_SECOURS) if m and m.strip()))
-    errors = []
-    if not models:
-        raise RuntimeError("Aucun modèle IA n'est configuré.")
-
-    for model in models:
-        attempts = 2 if model == MODEL_SECOURS else 1
-        for attempt in range(attempts):
-            try:
-                response = client.models.generate_content(
-                    model=model,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_prompt,
-                        max_output_tokens=800
-                    )
-                )
-                answer = (response.text or "").strip()
-                if answer:
-                    return answer
-                errors.append(f"{model}: réponse vide.")
-                break
-            except Exception as exc:
-                errors.append(f"{model}: {exc}")
-                # Une limite quotidienne ne se corrige pas en répétant la requête.
-                if _is_daily_quota_error(exc):
-                    break
-                # Un seul nouvel essai sur surcharge temporaire, puis modèle suivant.
-                if attempt == 0 and attempts == 2 and _is_transient_error(exc):
-                    time.sleep(2)
-                    continue
-                break
-
-    detail = "\n".join(errors[-6:])
-    raise RuntimeError(
-        "Les modèles IA configurés sont indisponibles. Un quota journalier 429 exige d'attendre son renouvellement ou d'activer une offre adaptée; un 503 indique une surcharge temporaire. "
-        f"Détails techniques : {detail}"
+def groq_generate(system_prompt, prompt):
+    """Génération texte rapide via Groq/Qwen. Le modèle est configurable par secret."""
+    if not GROQ_KEY:
+        raise RuntimeError("GROQ_API_KEY absente dans les secrets Streamlit.")
+    from groq import Groq
+    client = Groq(api_key=GROQ_KEY, timeout=35, max_retries=1)
+    response = client.chat.completions.create(
+        model=MODEL_GROQ,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0.2,
+        max_completion_tokens=900,
+        reasoning_effort="none",
     )
+    answer = (response.choices[0].message.content or "").strip()
+    if not answer:
+        raise RuntimeError("Groq a retourné une réponse vide.")
+    return answer
+
+
+def gemini_generate(system_prompt, prompt):
+    """Groq/Qwen en principal; Gemini puis Gemma en secours si configurés."""
+    errors = []
+    if GROQ_KEY:
+        try:
+            return groq_generate(system_prompt, prompt)
+        except Exception as exc:
+            errors.append(f"Groq ({MODEL_GROQ}): {exc}")
+
+    if GEMINI_KEY:
+        try:
+            from google.genai import types
+            client = _gemini_client()
+            models = list(dict.fromkeys(m.strip() for m in (MODEL_GEMINI, MODEL_GEMINI_BACKUP, MODEL_SECOURS) if m and m.strip()))
+            for model in models:
+                try:
+                    response = client.models.generate_content(
+                        model=model, contents=prompt,
+                        config=types.GenerateContentConfig(system_instruction=system_prompt, max_output_tokens=800)
+                    )
+                    answer = (response.text or "").strip()
+                    if answer:
+                        return answer
+                    errors.append(f"{model}: réponse vide")
+                except Exception as exc:
+                    errors.append(f"{model}: {exc}")
+                    if _is_daily_quota_error(exc):
+                        break
+        except Exception as exc:
+            errors.append(f"Gemini: {exc}")
+
+    raise RuntimeError("Tous les modèles IA sont indisponibles. Vérifiez GROQ_API_KEY, les quotas et les modèles configurés. " + " | ".join(errors[-5:]))
 
 def ollama_status():
     try:
@@ -883,31 +898,47 @@ DOCUMENTS RÉCUPÉRÉS :\n{state['context']}"""
     return result["answer"],result["sources"]
 
 def transcribe_audio(audio_bytes, mime, language):
-    """Transcrit l'audio avec les modèles Gemini; respecte les limites de quota."""
+    """Transcription rapide multilingue avec Groq Whisper; Gemini en secours facultatif."""
     if not audio_bytes:
         raise RuntimeError("Aucun audio reçu. Enregistrez votre question avant de transcrire.")
-    client = _gemini_client()
-    from google.genai import types
-    language_names = {"Français": "français", "Wolof": "wolof sénégalais", "English": "anglais"}
-    target = language_names.get(language, "français")
-    audio_part = types.Part.from_bytes(data=audio_bytes, mime_type=mime or "audio/webm")
-    prompt = f"Transcris fidèlement cet enregistrement en {target}. Réponds uniquement avec les paroles transcrites, sans commentaire."
     errors = []
-    for model in (MODEL_GEMINI, MODEL_GEMINI_BACKUP):
-        if not model:
-            continue
+    if GROQ_KEY:
         try:
-            response = client.models.generate_content(model=model, contents=[prompt, audio_part])
+            from groq import Groq
+            import io
+            client = Groq(api_key=GROQ_KEY, timeout=45, max_retries=1)
+            ext = "webm" if "webm" in (mime or "") else "wav"
+            audio_file = (f"question.{ext}", io.BytesIO(audio_bytes), mime or "audio/webm")
+            lang_code = {"Français": "fr", "English": "en"}.get(language)
+            kwargs = {"file": audio_file, "model": MODEL_GROQ_STT, "response_format": "json", "temperature": 0}
+            if lang_code:
+                kwargs["language"] = lang_code
+            result = client.audio.transcriptions.create(**kwargs)
+            transcript = (getattr(result, "text", "") or "").strip()
+            if transcript:
+                return transcript
+            errors.append("Groq Whisper : transcription vide")
+        except Exception as exc:
+            errors.append(f"Groq Whisper: {exc}")
+
+    # Secours Gemini si la clé est présente (utile si Groq est momentanément indisponible).
+    if GEMINI_KEY:
+        try:
+            from google.genai import types
+            client = _gemini_client()
+            target = {"Français": "français", "Wolof": "wolof sénégalais", "English": "anglais"}.get(language, "français")
+            part = types.Part.from_bytes(data=audio_bytes, mime_type=mime or "audio/webm")
+            response = client.models.generate_content(
+                model=MODEL_GEMINI,
+                contents=[f"Transcris fidèlement cet enregistrement en {target}. Réponds uniquement avec les paroles.", part]
+            )
             transcript = (response.text or "").strip()
             if transcript:
                 return transcript
-            errors.append(f"{model}: transcription vide")
+            errors.append("Gemini : transcription vide")
         except Exception as exc:
-            errors.append(f"{model}: {exc}")
-            if _is_daily_quota_error(exc):
-                # Les deux alias Gemini peuvent partager le même quota de projet.
-                break
-    raise RuntimeError("Transcription indisponible. Vérifiez le quota audio Gemini et le type MIME de l'enregistrement. " + " | ".join(errors))
+            errors.append(f"Gemini: {exc}")
+    raise RuntimeError("Transcription indisponible. " + " | ".join(errors))
 
 def speak_text(text,language):
     # gTTS ne propose pas de voix Wolof native : on ne prétend pas la prendre en charge.
