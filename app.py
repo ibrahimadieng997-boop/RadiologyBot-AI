@@ -1,4 +1,4 @@
-import os, re, html, time, uuid, base64
+import os, re, html, time, uuid
 from datetime import datetime
 import streamlit as st
 import streamlit.components.v1 as components
@@ -39,7 +39,6 @@ header[data-testid="stHeader"]{background:transparent}
 [data-testid="stSidebar"] .stButton>button{background:transparent;border:1px solid transparent;color:#d8efff;text-align:left;border-radius:13px;padding:.72rem .85rem}
 [data-testid="stSidebar"] .stButton>button:hover{background:#0b3859;border-color:#087f9d}
 .brand{display:flex;align-items:center;gap:12px;padding:8px 2px 20px}.brand-icon{width:52px;height:52px;border:2px solid var(--cyan);border-radius:16px;display:grid;place-items:center;color:var(--cyan);font-size:28px;box-shadow:0 0 22px #00d9ff55}.brand-name{font-size:27px;font-weight:800;letter-spacing:-1px}.brand-name span{color:var(--cyan)}.brand-sub{font-size:11px;color:#9bbbd4;letter-spacing:.8px;text-transform:uppercase}
-.profile-avatar{width:64px;height:64px;flex:0 0 64px;border-radius:50%;overflow:hidden;border:2px solid var(--cyan);box-shadow:0 0 18px #00dfff66;background:#0b2d52}.profile-avatar img{width:100%;height:100%;object-fit:cover;object-position:center 25%;display:block;border-radius:50%}
 .hero{min-height:170px;border:1px solid #1d6591;border-radius:22px;padding:24px 28px;margin-bottom:16px;background:linear-gradient(90deg,#071c38f5 0%,#0a3156df 53%,#07345b99 100%),url('https://images.unsplash.com/photo-1559757175-0eb30cd8c063?auto=format&fit=crop&w=1500&q=85') center/cover;box-shadow:0 15px 45px #0005;display:flex;align-items:center;justify-content:space-between;gap:20px}
 .hero h1{font-size:clamp(25px,3vw,42px);line-height:1.15;margin:0 0 10px;color:#f6fbff;font-weight:800}.hero h1 span{color:var(--cyan);text-shadow:0 0 20px #00dfff66}.hero p{margin:0;color:#c4d8e9;font-size:14px;max-width:720px}.status{white-space:nowrap;border:1px solid #00d99b;border-radius:99px;padding:9px 14px;background:#052e38;color:#b9ffe8;font-weight:700;font-size:12px}.led{display:inline-block;width:9px;height:9px;background:#22e58b;border-radius:50%;margin-right:8px;box-shadow:0 0 12px #22e58b}
 .feature-row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 16px}.feature{background:linear-gradient(135deg,#0d3458,#092541);border:1px solid #28658c;border-radius:15px;padding:12px 15px;display:flex;align-items:center;gap:12px;color:#eaf8ff}.feature b{display:block;font-size:13px}.feature small{color:#9fc0d9;font-size:11px}.feature .ico{font-size:24px;color:var(--cyan)}
@@ -165,27 +164,12 @@ def speak_text(text,language):
 for key,default in {"page":"Assistant IA","history":[],"language":"Français","transcript":"","audio_ready":False,"menu_open":False,"last_sources":[]}.items():
     if key not in st.session_state: st.session_state[key]=default
 
-# Identifiant évolutif du champ de transcription : permet de le réinitialiser
-# sans modifier son état après sa création dans le même rerun Streamlit.
-if "transcript_widget_version" not in st.session_state:
-    st.session_state.transcript_widget_version = 0
-
-PROFILE_IMAGE = os.path.join(os.path.dirname(__file__), "assets", "profile.webp")
-def profile_image_html():
-    """Retourne la photo de profil sous forme de cercle pour la barre latérale."""
-    try:
-        with open(PROFILE_IMAGE, "rb") as f:
-            encoded = base64.b64encode(f.read()).decode("ascii")
-        return f'<div class="profile-avatar"><img src="data:image/webp;base64,{encoded}" alt="Photo du développeur"></div>'
-    except OSError:
-        return '<div class="profile-avatar" style="display:grid;place-items:center;font-size:25px">🩻</div>'
-
 def status_html():
     return '<span class="status"><span class="led"></span>Interface active</span>'
 
 def sidebar():
     with st.sidebar:
-        st.markdown(f'<div class="brand">{profile_image_html()}<div><div class="brand-name">Radiology<span>AI</span></div><div class="brand-sub">Assistant intelligent de radiologie</div></div></div>',unsafe_allow_html=True)
+        st.markdown('<div class="brand"><div class="brand-icon">🩻</div><div><div class="brand-name">Radiology<span>AI</span></div><div class="brand-sub">Assistant intelligent de radiologie</div></div></div>',unsafe_allow_html=True)
         st.markdown('<div class="muted">ESPACE DE TRAVAIL</div>',unsafe_allow_html=True)
         for label,icon in [("Accueil","⌂"),("Assistant IA","▣"),("Historique","◷"),("Documents","▤"),("Paramètres","⚙")]:
             if st.button(f"{icon}   {label}",key="nav_"+label,use_container_width=True): st.session_state.page=label
@@ -263,23 +247,10 @@ with right:
                 st.session_state.audio_ready=True
             except Exception as e: st.error(f"Transcription impossible : {e}")
     if st.session_state.audio_ready:
-        # IMPORTANT : ne jamais écrire dans st.session_state[widget_key] après
-        # avoir instancié le text_area portant cette clé. On lit l'éditeur avec
-        # une clé versionnée puis on incrémente la version pour le réinitialiser.
-        editor_key = f"transcript_editor_{st.session_state.transcript_widget_version}"
-        st.text_area("Transcription modifiable", value=st.session_state.transcript,
-                     key=editor_key, height=110)
+        st.text_area("Transcription modifiable",key="transcript")
         if st.button("➤ Envoyer la transcription",type="primary",use_container_width=True):
-            q = str(st.session_state.get(editor_key, st.session_state.transcript)).strip()
-            if q:
-                st.session_state.pending_question = q
-                st.session_state.audio_ready = False
-                st.session_state.transcript = ""
-                st.session_state.transcript_widget_version += 1
-                process_pending()
-                st.rerun()
-            else:
-                st.warning("La transcription est vide. Enregistrez ou transcrivez à nouveau votre message.")
+            q=st.session_state.transcript.strip()
+            if q: st.session_state.pending_question=q; st.session_state.audio_ready=False; st.session_state.transcript=""; process_pending(); st.rerun()
     st.markdown('<div class="footer-note">🛡️ <b>Information importante</b><br>RadiologyAI fournit des informations générales. Il ne réalise pas de diagnostic et ne remplace pas l’avis d’un professionnel de santé.</div>',unsafe_allow_html=True)
 
 st.markdown('<div style="text-align:center;color:#789bb8;font-size:11px;padding:20px">RadiologyAI · Prototype de démonstration · '+html.escape(HOSPITAL)+'</div>',unsafe_allow_html=True)
