@@ -3622,21 +3622,18 @@
 # RAG agentique + Qdrant Cloud + Ollama + mémoire SQLite
 # Adapté de votre notebook chatbot_multilingue (3).ipynb
 # ============================================================
-
-
 import os, re, json, uuid, html, textwrap
 from datetime import datetime
 import streamlit as st
 import requests
 
 # ------------------------------------------------------------
-# CONFIGURATION STREAMLIT CLOUD / VARIABLES D'ENVIRONNEMENT
-# Les secrets sont définis dans Streamlit Cloud > App settings > Secrets.
+# SECRETS STREAMLIT CLOUD -> VARIABLES D'ENVIRONNEMENT
 # ------------------------------------------------------------
 for _key in (
-    "OLLAMA_BASE_URL", "QDRANT_URL", "QDRANT_API_KEY",
-    "GEMINI_API_KEY", "MODELE_CHAT", "MODELE_WOLOF",
-    "MODELE_GEMINI", "MODELE_EMBED", "COLLECTION"
+    "OLLAMA_BASE_URL", "QDRANT_URL", "QDRANT_API_KEY", "GEMINI_API_KEY",
+    "MODELE_CHAT", "MODELE_GEMINI", "MODELE_EMBED", "COLLECTION",
+    "MODELE_WOLOF_OLLAMA",
 ):
     try:
         _value = st.secrets.get(_key)
@@ -3645,27 +3642,26 @@ for _key in (
     except Exception:
         pass
 
-
 st.set_page_config(page_title="HospitalAI | Hôpital Régional de Thiès", page_icon="🏥",
                    layout="wide", initial_sidebar_state="expanded")
 
 NOM_HOPITAL = "Hôpital Régional de Thiès"
-OLLAMA_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+OLLAMA_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").strip().rstrip("/")
 
-# Modèles disponibles : Wolof via Orange, français/anglais via Gemini.
-MODELE_CHAT = os.environ.get("MODELE_CHAT", "gemma4:e4b")  # secours conservé
-MODELE_WOLOF = os.environ.get("MODELE_WOLOF", "Orange/Wolof-Qwen3-14B-v2610")
-MODELE_GEMINI = os.environ.get("MODELE_GEMINI", "gemini-3.8-flash")
+MODELE_CHAT = os.environ.get("MODELE_CHAT", "gemma4:e4b")            # secours
+MODELE_GEMINI = os.environ.get("MODELE_GEMINI", "gemini-3.8-flash")  # chat + vocal
 MODELE_EMBED = os.environ.get("MODELE_EMBED", "bge-m3")
+# Optionnel : un modèle wolof servi par votre Ollama (ex. une version GGUF).
+MODELE_WOLOF_OLLAMA = os.environ.get("MODELE_WOLOF_OLLAMA", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
 COLLECTION = os.environ.get("COLLECTION", "radiologiehospital")
 K = 4
-QDRANT_URL = os.environ.get("QDRANT_URL", "")
-QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY", "")
+QDRANT_URL = os.environ.get("QDRANT_URL", "").strip()
+QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY", "").strip()
 
 # ============================================================
-# ROBOT SVG (yeux qui clignotent + stéthoscope)
+# SVG
 # ============================================================
 ROBOT_SVG = """
 <svg viewBox="0 0 240 300" xmlns="http://www.w3.org/2000/svg" class="robot-svg">
@@ -3678,30 +3674,24 @@ ROBOT_SVG = """
  <g class="float">
   <line x1="120" y1="18" x2="120" y2="40" stroke="#1d4ed8" stroke-width="5" stroke-linecap="round"/>
   <circle cx="120" cy="14" r="8" fill="#22c55e" class="pulse"/>
-  <!-- casque -->
   <rect x="34" y="78" width="16" height="44" rx="8" fill="#1d4ed8"/>
   <rect x="190" y="78" width="16" height="44" rx="8" fill="#1d4ed8"/>
   <path d="M42 80 Q120 -5 198 80" fill="none" stroke="#1d4ed8" stroke-width="6"/>
-  <!-- tête -->
   <rect x="46" y="40" width="148" height="110" rx="48" fill="url(#gh)" stroke="#b6cdea" stroke-width="2"/>
   <rect x="62" y="58" width="116" height="74" rx="34" fill="url(#gv)"/>
-  <!-- yeux -->
   <ellipse class="eye" cx="96" cy="92" rx="13" ry="15" fill="#38bdf8"/>
   <ellipse class="eye" cx="144" cy="92" rx="13" ry="15" fill="#38bdf8"/>
   <circle cx="100" cy="86" r="4" fill="#fff"/><circle cx="148" cy="86" r="4" fill="#fff"/>
   <path d="M104 116 Q120 128 136 116" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
   <circle cx="72" cy="112" r="6" fill="#f9a8d4" opacity=".55"/><circle cx="168" cy="112" r="6" fill="#f9a8d4" opacity=".55"/>
-  <!-- corps (blouse) -->
   <path d="M64 168 Q120 150 176 168 L186 270 Q120 285 54 270 Z" fill="url(#gb)" stroke="#b6cdea" stroke-width="2"/>
   <path d="M104 160 L120 200 L136 160" fill="#1d4ed8"/>
   <rect x="140" y="222" width="26" height="22" rx="4" fill="#fff" stroke="#b6cdea"/>
   <path d="M146 233 h14 M153 226 v14" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/>
-  <!-- stéthoscope -->
   <path d="M84 160 C70 210 92 240 112 232 C130 226 134 206 124 192" fill="none" stroke="#334155" stroke-width="5" stroke-linecap="round"/>
   <path d="M156 160 C170 200 150 228 130 224" fill="none" stroke="#334155" stroke-width="5" stroke-linecap="round"/>
   <circle cx="118" cy="236" r="13" fill="#94a3b8" stroke="#334155" stroke-width="4"/>
   <circle cx="118" cy="236" r="5" fill="#e2e8f0"/>
-  <!-- bras -->
   <rect x="30" y="178" width="28" height="70" rx="14" fill="url(#gb)" stroke="#b6cdea" stroke-width="2"/>
   <g class="wave"><rect x="182" y="170" width="28" height="64" rx="14" fill="url(#gb)" stroke="#b6cdea" stroke-width="2"/>
   <circle cx="196" cy="168" r="13" fill="#e8f1fb" stroke="#b6cdea" stroke-width="2"/></g>
@@ -3780,7 +3770,6 @@ header[data-testid="stHeader"] { background: transparent; }
 .ask { font-weight:700; color:#0b2a6b; margin:14px 0 8px; }
 @keyframes pop { from{opacity:0;transform:translateY(8px) scale(.97)} to{opacity:1;transform:none} }
 
-/* boutons d'action (cartes) */
 .main .stButton>button { background:#fff; color:#0b2a6b; border:1px solid #c9ddf7; border-radius:14px; font-weight:600;
    padding:.8rem 1rem; width:100%; justify-content:flex-start; box-shadow:0 4px 12px rgba(11,42,107,.07); transition:.2s; }
 .main .stButton>button:hover { border-color:#1d4ed8; color:#1d4ed8; transform:translateY(-2px); box-shadow:0 10px 20px rgba(29,78,216,.18); }
@@ -3790,7 +3779,6 @@ header[data-testid="stHeader"] { background: transparent; }
    color:#fff; border-radius:18px; padding:16px 20px; margin-top:16px; font-weight:600; }
 .trust div { text-align:center; }
 
-/* chat */
 .chat-head { display:flex; align-items:center; gap:12px; background:#fff; border:1px solid #d6e5f7; border-radius:18px;
    padding:12px 16px; margin-bottom:12px; box-shadow:0 6px 18px rgba(11,42,107,.07); }
 .av { width:44px; height:44px; flex:none; } .av svg{width:100%;height:100%}
@@ -3808,10 +3796,8 @@ header[data-testid="stHeader"] { background: transparent; }
 .card { background:#fff; border:1px solid #dbe7f5; border-radius:16px; padding:18px; box-shadow:0 6px 16px rgba(11,42,107,.06); }
 .footer { text-align:center; color:#64748b; font-size:12px; padding:22px 0 6px; }
 
-/* barre mobile / hamburger : cachée sur ordinateur */
 .st-key-topbar, .st-key-mobilenav { display:none; }
 
-/* ----- TABLETTE ET TÉLÉPHONE ----- */
 @media (max-width: 900px) {
   [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stSidebarCollapseButton"] { display:none !important; }
   .st-key-topbar { display:block; background:linear-gradient(120deg,#0b2a6b,#1d4ed8); border-radius:16px; padding:8px 10px; margin-bottom:12px; }
@@ -3842,128 +3828,64 @@ st.markdown(CSS, unsafe_allow_html=True)
 import streamlit.components.v1 as components
 components.html("<script>try{const d=window.parent.document;d.documentElement.setAttribute('translate','no');d.documentElement.classList.add('notranslate');d.documentElement.lang='fr';if(!d.querySelector('meta[name=google]')){const m=d.createElement('meta');m.name='google';m.content='notranslate';d.head.appendChild(m);}}catch(e){}</script>", height=0)
 
+
 def afficher_html(contenu):
-    contenu = textwrap.dedent(contenu).strip()
-    st.markdown(contenu, unsafe_allow_html=True)
+    st.markdown(textwrap.dedent(contenu).strip(), unsafe_allow_html=True)
+
 
 def fmt(texte):
     t = html.escape(texte)
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
     return t.replace("\n", "<br>")
 
-# ============================================================
-# SERVICES IA MULTILINGUES
-# ============================================================
 
+# ============================================================
+# SERVICES IA
+# ============================================================
 def verifier_ollama():
-    """Vérifie Ollama et les modèles utilisés pour le secours et les embeddings."""
+    """Vérifie Ollama (embeddings bge-m3 et modèle de secours)."""
     try:
-        r = requests.get(OLLAMA_URL + "/api/tags", timeout=5)
+        r = requests.get(OLLAMA_URL + "/api/tags", timeout=8)
         r.raise_for_status()
         noms = [m.get("name", "") for m in r.json().get("models", [])]
-        ok = lambda modele: any(n == modele or n.startswith(modele + ":") for n in noms)
-        return True, ok(MODELE_CHAT), ok(MODELE_EMBED), noms
+        ok = lambda modele: bool(modele) and any(n == modele or n.startswith(modele + ":") for n in noms)
+        return True, ok(MODELE_CHAT), ok(MODELE_EMBED), ok(MODELE_WOLOF_OLLAMA), noms
     except Exception as e:
-        return False, False, False, str(e)
+        return False, False, False, False, str(e)
 
 
-@st.cache_resource(show_spinner="Chargement du modèle Orange Wolof-Qwen3-14B...")
-def charger_qwen_wolof():
-    """
-    Charge Orange Wolof-Qwen3-14B une seule fois dans le processus Streamlit.
-    Le chargement est différé jusqu'à la première question en wolof.
-    device_map='auto' répartit les poids entre GPU et RAM si nécessaire.
-    """
-    import torch
-    from transformers import AutoTokenizer, AutoModelForCausalLM
-
-    tokenizer = AutoTokenizer.from_pretrained(MODELE_WOLOF)
-    modele = AutoModelForCausalLM.from_pretrained(
-        MODELE_WOLOF,
-        dtype=torch.float16,
-        device_map="auto",
-        low_cpu_mem_usage=True
-    )
-    modele.eval()
-    return tokenizer, modele
-
-
-def generer_avec_qwen(question, contexte, historique):
-    """Génère une réponse en wolof avec le modèle Orange."""
-    tokenizer, modele = charger_qwen_wolof()
-
-    systeme = f"""
-Yaay HospitalAI, ab assistant numérique bu Hôpital Régional de Thiès.
-Tontu ci wolof bu leer te yomb. Bul joxe diagnostic, médicament walla terapi.
-Ci mbirum hôpital, jëfandikoo rekk xibaar yi nekk ci dokument yi ci suuf.
-Bu xibaar bi amul ci dokument yi, wax ko ci leer. Bul sos dara.
-Bul wone chain-of-thought walla xalaat yu biir.
-Dokument yi (source documentaire) :
-{contexte if contexte else "Amul benn dokument bu jëm ci laaj bi."}
-"""
-
-    messages = [{"role": "system", "content": systeme}]
-    # Conserver les derniers échanges pour le contexte conversationnel.
-    for element in historique[-6:]:
-        role = "assistant" if element.get("role") == "assistant" else "user"
-        messages.append({"role": role, "content": element.get("content", "")})
-    messages.append({"role": "user", "content": question})
-
-    inputs = tokenizer.apply_chat_template(
-        messages,
-        tokenize=True,
-        add_generation_prompt=True,
-        return_tensors="pt"
-    ).to(modele.device)
-
-    with __import__("torch").inference_mode():
-        sorties = modele.generate(
-            inputs,
-            max_new_tokens=512,
-            do_sample=True,
-            temperature=0.4,
-            top_p=0.9,
-            pad_token_id=tokenizer.eos_token_id
-        )
-
-    texte = tokenizer.decode(
-        sorties[0][inputs.shape[-1]:],
-        skip_special_tokens=True
-    )
-    # Ne jamais afficher les éventuels blocs de raisonnement internes.
-    texte = re.sub(r"<think>.*?</think>", "", texte, flags=re.DOTALL).strip()
-    return texte or "Maangi laajaat ndimbal. Mën nga waxaat laaj bi ci yeneen anam?"
-
-
-def generer_avec_gemini(question, contexte, historique, langue):
-    """Génère une réponse française ou anglaise avec Gemini 3.8 Flash."""
-    # Gemini est le moteur principal pour le français et l'anglais.
-    # Si la clé est absente, Gemma peut dépanner, à condition d'être installé.
-    if not GEMINI_API_KEY:
-        if S.get("GEMMA_LLM") is not None:
-            prompt_secours = (
-                "Réponds dans la langue suivante : " + langue + ".\n"
-                + "Contexte documentaire :\n" + contexte + "\n"
-                + "Question : " + question
-            )
-            resultat_secours = S["GEMMA_LLM"].invoke(prompt_secours)
-            return getattr(resultat_secours, "content", str(resultat_secours))
-        raise RuntimeError("GEMINI_API_KEY est absente. Ajoute ta clé API Gemini.")
-
+def _appel_gemini(systeme, prompt):
     from google import genai
     from google.genai import types
-
     client = genai.Client(api_key=GEMINI_API_KEY)
-
-    langue_instruction = (
-        "Réponds exclusivement en français."
-        if langue == "Français"
-        else "Answer exclusively in English."
+    r = client.models.generate_content(
+        model=MODELE_GEMINI,
+        contents=prompt,
+        config=types.GenerateContentConfig(system_instruction=systeme),
     )
+    return (r.text or "").strip()
 
+
+def _appel_ollama(llm, systeme, prompt):
+    from langchain_core.messages import SystemMessage, HumanMessage
+    r = llm.invoke([SystemMessage(content=systeme), HumanMessage(content=prompt)])
+    return str(getattr(r, "content", r)).strip()
+
+
+def generer_reponse_texte(question, contexte, historique, langue):
+    """Réponse en français, anglais ou wolof."""
+    consignes_langue = {
+        "Français": "Réponds exclusivement en français.",
+        "English": "Answer exclusively in English.",
+        "Wolof": (
+            "Réponds en wolof (alphabet latin, orthographe du Sénégal), avec des phrases simples et courtes. "
+            "Ta maîtrise du wolof peut être imparfaite : termine par une phrase très courte en français "
+            "qui résume l'essentiel."
+        ),
+    }
     systeme = f"""
 Tu es HospitalAI, assistant numérique d'information de {NOM_HOPITAL}.
-{langue_instruction}
+{consignes_langue.get(langue, consignes_langue["Français"])}
 
 RÈGLES DE SÉCURITÉ :
 - Pour les informations propres à l'hôpital, utilise uniquement les extraits documentaires fournis.
@@ -3979,114 +3901,116 @@ RÈGLES DE SÉCURITÉ :
 EXTRAITS DOCUMENTAIRES :
 {contexte if contexte else "Aucun document pertinent n'a été retrouvé."}
 """
-
     historique_texte = "\n".join(
         f"{'Patient' if e.get('role') == 'user' else 'HospitalAI'} : {e.get('content', '')}"
         for e in historique[-6:]
     )
+    prompt = (
+        f"HISTORIQUE RÉCENT :\n{historique_texte if historique_texte else 'Début de la conversation.'}\n\n"
+        f"QUESTION DU PATIENT :\n{question}\n"
+    )
 
-    prompt = f"""
-HISTORIQUE RÉCENT :
-{historique_texte if historique_texte else "Début de la conversation."}
+    # Wolof : modèle wolof sur Ollama si disponible, sinon Gemini.
+    if langue == "Wolof" and S.get("WOLOF_LLM") is not None:
+        try:
+            texte = _appel_ollama(S["WOLOF_LLM"], systeme, prompt)
+            texte = re.sub(r"<think>.*?</think>", "", texte, flags=re.DOTALL | re.IGNORECASE).strip()
+            if texte:
+                return texte
+        except Exception:
+            pass
 
-QUESTION DU PATIENT :
-{question}
-"""
+    if GEMINI_API_KEY:
+        try:
+            texte = _appel_gemini(systeme, prompt)
+            if texte:
+                return texte
+        except Exception:
+            if S.get("GEMMA_LLM") is None:
+                raise
 
-    try:
-        resultat = client.models.generate_content(
-            model=MODELE_GEMINI,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=systeme
-            )
-        )
-        return (resultat.text or "").strip() or "Je n'ai pas pu générer de réponse."
-    except Exception:
-        if S.get("GEMMA_LLM") is not None:
-            prompt_secours = systeme + "\n\n" + prompt
-            resultat_secours = S["GEMMA_LLM"].invoke(prompt_secours)
-            return getattr(resultat_secours, "content", str(resultat_secours))
-        raise
+    if S.get("GEMMA_LLM") is not None:
+        texte = _appel_ollama(S["GEMMA_LLM"], systeme, prompt)
+        if texte:
+            return texte
+
+    raise RuntimeError("Aucun modèle de génération disponible (GEMINI_API_KEY absente ou invalide).")
+
+
+def transcrire_audio(audio_bytes, mime_type, langue):
+    """Voix -> texte avec Gemini."""
+    if not GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY est absente : la transcription vocale est impossible.")
+    from google import genai
+    from google.genai import types
+    nom_langue = {"Français": "français", "English": "English", "Wolof": "wolof"}.get(langue, "français")
+    client = genai.Client(api_key=GEMINI_API_KEY)
+    r = client.models.generate_content(
+        model=MODELE_GEMINI,
+        contents=[
+            "Transcris fidèlement cet enregistrement audio. Langue parlée : " + nom_langue + ". "
+            "Réponds uniquement avec la transcription, sans commentaire ni guillemets. "
+            "S'il n'y a aucune parole audible, réponds par une chaîne vide.",
+            types.Part.from_bytes(data=audio_bytes, mime_type=mime_type or "audio/wav"),
+        ],
+    )
+    return (r.text or "").strip()
 
 
 @st.cache_resource(show_spinner="Connexion aux services HospitalAI...")
 def initialiser_services():
-    """Initialise Ollama, BGE-M3, Qdrant et le graphe LangGraph."""
+    """Initialise Ollama (embeddings), Qdrant et le graphe LangGraph."""
     S = {
-        "AGENT": None,
-        "VECTORSTORE": None,
-        "GEMMA_LLM": None,
-        "OLLAMA_OK": False,
-        "GEMMA_OK": False,
-        "BGE_OK": False,
+        "AGENT": None, "VECTORSTORE": None, "GEMMA_LLM": None, "WOLOF_LLM": None,
+        "OLLAMA_OK": False, "GEMMA_OK": False, "BGE_OK": False, "WOLOF_OK": False,
         "GEMINI_OK": bool(GEMINI_API_KEY),
-        "QWEN_OK": False,  # chargé à la demande lors du premier échange en wolof
-        "QDRANT_OK": False,
-        "AGENT_OK": False,
-        "POINTS": 0,
-        "OLLAMA_ERREUR": None,
-        "QDRANT_ERREUR": None,
-        "AGENT_ERREUR": None
+        "QDRANT_OK": False, "AGENT_OK": False, "POINTS": 0,
+        "OLLAMA_ERREUR": None, "QDRANT_ERREUR": None, "AGENT_ERREUR": None,
     }
 
-    # 1. Vérifier Ollama, utilisé pour BGE-M3 et comme modèle de secours.
+    # 1. Ollama
     try:
-        o, g, b, modeles = verifier_ollama()
-        S.update(OLLAMA_OK=o, GEMMA_OK=g, BGE_OK=b)
+        o, g, b, w, modeles = verifier_ollama()
+        S.update(OLLAMA_OK=o, GEMMA_OK=g, BGE_OK=b, WOLOF_OK=w)
         if not o:
-            raise RuntimeError("Serveur Ollama indisponible.")
+            raise RuntimeError("Serveur Ollama injoignable (" + OLLAMA_URL + ") : " + str(modeles))
+        from langchain_ollama import ChatOllama
         if g:
-            from langchain_ollama import ChatOllama
-            S["GEMMA_LLM"] = ChatOllama(
-                model=MODELE_CHAT,
-                base_url=OLLAMA_URL,
-                temperature=0
-            )
+            S["GEMMA_LLM"] = ChatOllama(model=MODELE_CHAT, base_url=OLLAMA_URL, temperature=0)
+        if w:
+            S["WOLOF_LLM"] = ChatOllama(model=MODELE_WOLOF_OLLAMA, base_url=OLLAMA_URL, temperature=0.3)
         if not b:
             raise RuntimeError(f"Modèle d'embeddings {MODELE_EMBED} absent. Modèles : {modeles}")
     except Exception as e:
         S["OLLAMA_ERREUR"] = str(e)
 
-    # 2. Connexion à Qdrant et chargement de la collection existante.
+    # 2. Qdrant
     try:
+        if not S["BGE_OK"]:
+            raise RuntimeError("Embeddings indisponibles (Ollama / bge-m3).")
+        if not QDRANT_URL or not QDRANT_API_KEY:
+            raise RuntimeError("QDRANT_URL ou QDRANT_API_KEY manquant dans les secrets.")
         from qdrant_client import QdrantClient
         from langchain_ollama import OllamaEmbeddings
         from langchain_qdrant import QdrantVectorStore
 
-        if not QDRANT_URL or not QDRANT_API_KEY:
-            raise RuntimeError("URL ou clé API Qdrant manquante.")
-
-        client = QdrantClient(
-            url=QDRANT_URL,
-            api_key=QDRANT_API_KEY,
-            timeout=30,
-            check_compatibility=False
-        )
+        client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=30, check_compatibility=False)
         collections = [c.name for c in client.get_collections().collections]
         if COLLECTION not in collections:
-            raise RuntimeError(
-                f"La collection {COLLECTION} n'existe pas. Collections : {collections}"
-            )
-
+            raise RuntimeError(f"La collection {COLLECTION} n'existe pas. Collections : {collections}")
         S["POINTS"] = client.get_collection(COLLECTION).points_count or 0
         embeddings = OllamaEmbeddings(model=MODELE_EMBED, base_url=OLLAMA_URL)
         S["VECTORSTORE"] = QdrantVectorStore.from_existing_collection(
-            embedding=embeddings,
-            collection_name=COLLECTION,
-            url=QDRANT_URL,
-            api_key=QDRANT_API_KEY
+            embedding=embeddings, collection_name=COLLECTION, url=QDRANT_URL, api_key=QDRANT_API_KEY
         )
         S["QDRANT_OK"] = True
     except Exception as e:
         S["QDRANT_ERREUR"] = str(e)
 
-    # 3. Construire un graphe LangGraph :
-    #    récupération documentaire -> génération dans la langue sélectionnée.
+    # 3. LangGraph : récupération -> génération
     try:
         if not S["QDRANT_OK"]:
             raise RuntimeError("Qdrant n'est pas disponible.")
-
         from typing import TypedDict
         from langgraph.graph import StateGraph, START, END
 
@@ -4099,35 +4023,21 @@ def initialiser_services():
 
         def recuperer_documents(etat):
             docs = S["VECTORSTORE"].similarity_search(etat["question"], k=K)
-            contexte = "\n\n".join(
-                f"DOCUMENT {i}\n{doc.page_content}"
-                for i, doc in enumerate(docs, 1)
-            )
+            contexte = "\n\n".join(f"DOCUMENT {i}\n{d.page_content}" for i, d in enumerate(docs, 1))
             return {"contexte": contexte}
 
         def generer_reponse(etat):
-            langue = etat["langue"]
-            if langue == "Wolof":
-                reponse = generer_avec_qwen(
-                    etat["question"], etat["contexte"], etat["historique"]
-                )
-                S["QWEN_OK"] = True
-            else:
-                reponse = generer_avec_gemini(
-                    etat["question"], etat["contexte"],
-                    etat["historique"], langue
-                )
-            return {"reponse": reponse}
+            rep = generer_reponse_texte(etat["question"], etat["contexte"], etat["historique"], etat["langue"])
+            return {"reponse": rep}
 
-        graphe = StateGraph(EtatHospitalAI)
-        graphe.add_node("recuperer_documents", recuperer_documents)
-        graphe.add_node("generer_reponse", generer_reponse)
-        graphe.add_edge(START, "recuperer_documents")
-        graphe.add_edge("recuperer_documents", "generer_reponse")
-        graphe.add_edge("generer_reponse", END)
-        S["AGENT"] = graphe.compile()
+        g = StateGraph(EtatHospitalAI)
+        g.add_node("recuperer_documents", recuperer_documents)
+        g.add_node("generer_reponse", generer_reponse)
+        g.add_edge(START, "recuperer_documents")
+        g.add_edge("recuperer_documents", "generer_reponse")
+        g.add_edge("generer_reponse", END)
+        S["AGENT"] = g.compile()
         S["AGENT_OK"] = True
-
     except Exception as e:
         S["AGENT_ERREUR"] = repr(e)
 
@@ -4140,23 +4050,30 @@ def enregistrer_demande(nom, telephone, motif):
     with open(chemin, "a", encoding="utf-8") as f:
         f.write(json.dumps(d, ensure_ascii=False) + "\n")
 
+
 S = initialiser_services()
-# Le service est en ligne si Qdrant, BGE-M3 et le graphe sont disponibles,
-# et si Gemini est configuré ou si Gemma peut servir de secours.
 EN_LIGNE = S["BGE_OK"] and S["QDRANT_OK"] and S["AGENT_OK"]
+if not EN_LIGNE:
+    # Ne pas garder une panne en cache : la prochaine interaction réessaiera.
+    initialiser_services.clear()
 
 # ============================================================
 # ÉTAT ET NAVIGATION
 # ============================================================
-PAGES = [("Accueil","🏠"),("Assistant IA","🤖"),("Mes rendez-vous","📅"),("Services","🩻"),
-         ("FAQ","❓"),("Diagnostic","🔧"),("À propos","ℹ️"),("Contact","✉️")]
+PAGES = [("Accueil", "🏠"), ("Assistant IA", "🤖"), ("Mes rendez-vous", "📅"), ("Services", "🩻"),
+         ("FAQ", "❓"), ("Diagnostic", "🔧"), ("À propos", "ℹ️"), ("Contact", "✉️")]
 
-for cle, val in [("page","Accueil"),("historique",[]),("thread_id",str(uuid.uuid4())),("menu_open",False),("pending",None)]:
-    if cle not in st.session_state: st.session_state[cle] = val
+for cle, val in [("page", "Accueil"), ("historique", []), ("thread_id", str(uuid.uuid4())),
+                 ("menu_open", False), ("pending", None), ("a_repondre", None),
+                 ("audio_n", 0), ("erreur_chat", None)]:
+    if cle not in st.session_state:
+        st.session_state[cle] = val
+
 
 def aller(page):
     st.session_state.page = page
     st.session_state.menu_open = False
+
 
 with st.sidebar:
     afficher_html(f'<div class="brand" style="padding:8px 4px 14px">{HEART_SVG}<div><b>Hospital<span>AI</span></b><small>{NOM_HOPITAL}</small></div></div>')
@@ -4167,7 +4084,7 @@ with st.sidebar:
     (st.success if EN_LIGNE else st.error)("Moteur IA disponible" if EN_LIGNE else "Moteur IA indisponible")
     st.caption("Ensemble pour une meilleure santé")
 
-# Barre mobile avec les 3 traits ☰
+
 def barre_mobile():
     with st.container(key="topbar"):
         c1, c2 = st.columns([1, 5])
@@ -4182,6 +4099,7 @@ def barre_mobile():
             for nom, ic in PAGES:
                 st.button(f"{ic}  {nom}", key=f"mob_{nom}", use_container_width=True, on_click=aller, args=(nom,))
 
+
 def entete():
     barre_mobile()
     statut = ('<span class="badge-on"><span class="dot-on"></span>En ligne</span>' if EN_LIGNE
@@ -4192,9 +4110,11 @@ def entete():
       <div>{statut}</div>
     </div>""")
 
+
 def poser(question):
     st.session_state.pending = question
     aller("Assistant IA")
+
 
 # ============================================================
 # ACCUEIL
@@ -4206,7 +4126,7 @@ def page_accueil():
       <div class="chip"><i>🕐</i>Informations<br>24h/24 – 7j/7</div>
       <div class="chip"><i>📅</i>Prise de<br>rendez-vous</div>
       <div class="chip"><i>📍</i>Orientation<br>des services</div>
-      <div class="chip"><i>📄</i>Réponses<br>instantanées</div>
+      <div class="chip"><i>🎙️</i>Questions<br>par la voix</div>
       <div class="chip"><i>🌍</i>Assistant<br>multilingue</div>
     </div>""")
     afficher_html(f"""
@@ -4231,30 +4151,33 @@ def page_accueil():
                 st.button(lib, key=f"act{i}", on_click=aller, args=("Mes rendez-vous",))
             else:
                 st.button(lib, key=f"act{i}", on_click=poser, args=(q,))
-    st.button("🤖  Ouvrir l'assistant IA", key="open_chat", type="primary", use_container_width=True, on_click=aller, args=("Assistant IA",))
+    st.button("🤖  Ouvrir l'assistant IA", key="open_chat", type="primary", use_container_width=True,
+              on_click=aller, args=("Assistant IA",))
     afficher_html("""
     <div class="trust"><div>🛡️ Accès facile et sécurisé</div><div>⚡ Réponses rapides et fiables</div><div>🤝 Un service pour tous</div></div>""")
 
-# ============================================================
-# ASSISTANT IA (style WhatsApp)
-# ============================================================
-def extraire_reponse(resultat):
-    for m in reversed(resultat.get("messages", [])):
-        if getattr(m, "type", "") == "ai":
-            c = getattr(m, "content", "")
-            if isinstance(c, str) and c.strip(): return c
-            if isinstance(c, list):
-                txt = [e.get("text", "") for e in c if isinstance(e, dict) and e.get("type") == "text"]
-                if txt: return "\n".join(txt)
-    return "Je n'ai pas réussi à produire une réponse."
 
+# ============================================================
+# ASSISTANT IA (texte + vocal)
+# ============================================================
 def bulle(role, contenu, heure=""):
     h = f"<time>{heure}</time>" if heure else ""
     if role == "user":
         return f'<div class="row user"><div class="msg user">{fmt(contenu)}{h}</div></div>'
     return f'<div class="row"><div class="av">{MINI_SVG}</div><div class="msg bot">{fmt(contenu)}{h}</div></div>'
 
+
 DOTS = f'<div class="row"><div class="av">{MINI_SVG}</div><div class="msg bot"><div class="typing"><span></span><span></span><span></span></div></div></div>'
+
+
+def envoyer_transcription():
+    """Callback du bouton d'envoi : s'exécute avant le rechargement de la page."""
+    texte = str(st.session_state.get("texte_audio", "")).strip()
+    if texte:
+        st.session_state.pending = texte
+    st.session_state["texte_audio"] = ""
+    st.session_state.audio_n += 1  # remet l'enregistreur à zéro
+
 
 def page_assistant():
     barre_mobile()
@@ -4271,54 +4194,76 @@ def page_assistant():
     for el in st.session_state.historique:
         afficher_html(bulle(el["role"], el["content"], el.get("heure", "")))
 
-    if st.session_state.get("a_repondre"):
-        afficher_html(DOTS)                                # les 3 points
+    if st.session_state.a_repondre:
+        afficher_html(DOTS)
 
-    # Sélection de la langue : wolof -> Orange Qwen3-14B ;
-    # français et anglais -> Gemini 3.8 Flash.
     langues = ["Français", "Wolof", "English"]
     if "langue_chat" not in st.session_state:
         st.session_state.langue_chat = "Français"
-
-    st.selectbox(
-        "🌍 Langue de conversation",
-        langues,
-        key="langue_chat",
-        help="Wolof : Orange Qwen3-14B | Français/English : Gemini 3.8 Flash"
-    )
-    modele_affiche = (
-        MODELE_WOLOF if st.session_state.langue_chat == "Wolof"
-        else MODELE_GEMINI
-    )
+    st.selectbox("🌍 Langue de conversation", langues, key="langue_chat",
+                 help="La langue choisie sert à la réponse et à la reconnaissance vocale.")
+    if st.session_state.langue_chat == "Wolof" and S.get("WOLOF_LLM") is not None:
+        modele_affiche = MODELE_WOLOF_OLLAMA
+    else:
+        modele_affiche = MODELE_GEMINI
     st.caption(f"Modèle actif : **{modele_affiche}**")
+    if st.session_state.langue_chat == "Wolof":
+        st.caption("⚠️ Le wolof est moins fiable que le français : vérifiez toujours les informations importantes auprès du personnel.")
 
+    # ---------------- VOCAL ----------------
+    with st.expander("🎙️ Poser ma question par la voix", expanded=False):
+        if not GEMINI_API_KEY:
+            st.warning("Le vocal nécessite la clé GEMINI_API_KEY dans les secrets.")
+        st.caption("Choisissez d'abord la langue ci-dessus, enregistrez votre message, puis cliquez sur « Transcrire ». "
+                   "Vous pourrez relire et corriger le texte avant de l'envoyer.")
+        audio = st.audio_input("Enregistrer votre message", key=f"audio_{st.session_state.audio_n}")
+
+        if st.button("📝 Transcrire le message vocal", key="btn_transcrire",
+                     use_container_width=True, disabled=(audio is None or not GEMINI_API_KEY)):
+            try:
+                with st.spinner("Transcription en cours..."):
+                    texte = transcrire_audio(audio.getvalue(), getattr(audio, "type", None) or "audio/wav",
+                                             st.session_state.langue_chat)
+                if texte:
+                    st.session_state["texte_audio"] = texte
+                else:
+                    st.warning("Aucune parole détectée. Réessayez dans un endroit calme.")
+            except Exception as e:
+                st.error("La transcription a échoué. Vous pouvez écrire votre question dans le champ de texte.")
+                st.session_state.erreur_chat = "Transcription : " + repr(e)
+
+        if st.session_state.get("texte_audio"):
+            st.text_area("Texte reconnu (modifiable avant envoi)", key="texte_audio", height=110)
+            st.button("📨 Envoyer à HospitalAI", key="btn_envoyer_audio", type="primary",
+                      use_container_width=True, on_click=envoyer_transcription)
+
+    # ---------------- TEXTE ----------------
     question = st.chat_input("Posez votre question ici...")
     if not question and st.session_state.pending:
         question, st.session_state.pending = st.session_state.pending, None
 
     if question and question.strip():
-        st.session_state.historique.append({"role": "user", "content": question, "heure": datetime.now().strftime("%H:%M")})
-        st.session_state.a_repondre = question
+        st.session_state.historique.append(
+            {"role": "user", "content": question.strip(), "heure": datetime.now().strftime("%H:%M")})
+        st.session_state.a_repondre = question.strip()
         st.rerun()
 
-    if st.session_state.get("a_repondre"):
+    if st.session_state.a_repondre:
         q = st.session_state.a_repondre
         try:
-            # Le graphe LangGraph récupère les documents Qdrant,
-            # puis choisit le modèle selon la langue sélectionnée.
-            historique_precedent = st.session_state.historique[:-1]
             res = S["AGENT"].invoke({
                 "question": q,
                 "langue": st.session_state.langue_chat,
-                "historique": historique_precedent,
+                "historique": st.session_state.historique[:-1],
                 "contexte": "",
-                "reponse": ""
+                "reponse": "",
             })
-            reponse = res.get("reponse", "Je n'ai pas réussi à produire une réponse.")
+            reponse = res.get("reponse") or "Je n'ai pas réussi à produire une réponse."
         except Exception as e:
             reponse = "Désolé, une erreur est survenue pendant la génération de la réponse."
             st.session_state.erreur_chat = repr(e)
-        st.session_state.historique.append({"role": "assistant", "content": reponse, "heure": datetime.now().strftime("%H:%M")})
+        st.session_state.historique.append(
+            {"role": "assistant", "content": reponse, "heure": datetime.now().strftime("%H:%M")})
         st.session_state.a_repondre = None
         st.rerun()
 
@@ -4327,6 +4272,7 @@ def page_assistant():
             st.session_state.historique = []
             st.session_state.thread_id = str(uuid.uuid4())
             st.rerun()
+
 
 # ============================================================
 # AUTRES PAGES
@@ -4344,14 +4290,20 @@ def page_rendezvous():
         if not nom.strip() or not tel.strip() or not motif.strip():
             st.warning("Veuillez renseigner tous les champs.")
         else:
-            enregistrer_demande(nom, tel, motif)
-            st.success("Votre demande a été enregistrée localement. Elle devra être consultée par le personnel.")
+            try:
+                enregistrer_demande(nom, tel, motif)
+                st.success("Votre demande a été enregistrée. Elle devra être consultée par le personnel.")
+            except Exception:
+                st.error("Impossible d'enregistrer la demande pour le moment.")
+
 
 def page_services():
     entete()
     st.subheader("🩻 Services hospitaliers")
     st.write("Retrouvez les services décrits dans la documentation de l'établissement.")
-    st.button("Interroger l'assistant sur les services", on_click=poser, args=("Quels sont les services disponibles dans l'hôpital ?",))
+    st.button("Interroger l'assistant sur les services", on_click=poser,
+              args=("Quels sont les services disponibles dans l'hôpital ?",))
+
 
 def page_faq():
     entete()
@@ -4362,23 +4314,33 @@ def page_faq():
             st.write("Pour une réponse adaptée aux informations disponibles, utilisez l'assistant HospitalAI.")
             st.button("Demander à l'assistant", key="faq_" + q, on_click=poser, args=(q,))
 
+
 def page_diagnostic():
     entete()
     st.subheader("🔧 Diagnostic technique")
+
     def ligne(nom, ok, detail=""):
         (st.success if ok else st.error)(f"{'✅' if ok else '❌'} {nom} — {'opérationnel' if ok else 'indisponible'}")
-        if detail: st.caption(str(detail))
-    ligne("Serveur Ollama", S["OLLAMA_OK"], S["OLLAMA_ERREUR"])
-    ligne("Modèle Gemini 3.8 Flash", S["GEMINI_OK"], MODELE_GEMINI)
-    ligne("Modèle Orange Qwen3-14B", S["QWEN_OK"], MODELE_WOLOF + " (chargé à la première question en wolof)")
+        if detail:
+            st.caption(str(detail))
+
+    ligne("Serveur Ollama", S["OLLAMA_OK"], S["OLLAMA_ERREUR"] or OLLAMA_URL)
+    ligne("Clé Gemini (chat + vocal)", S["GEMINI_OK"], MODELE_GEMINI)
     ligne("Modèle Gemma (secours)", S["GEMMA_OK"], MODELE_CHAT)
     ligne("Modèle BGE-M3", S["BGE_OK"], MODELE_EMBED)
+    if MODELE_WOLOF_OLLAMA:
+        ligne("Modèle wolof (Ollama)", S["WOLOF_OK"], MODELE_WOLOF_OLLAMA)
+    else:
+        st.info("Wolof : pas de modèle dédié configuré, Gemini est utilisé (qualité limitée).")
     ligne("Connexion Qdrant", S["QDRANT_OK"], S["QDRANT_ERREUR"])
     ligne("Graphe LangGraph", S["AGENT_OK"], S["AGENT_ERREUR"])
     st.divider()
     st.write("Collection :", COLLECTION)
     st.write("Nombre de vecteurs :", S["POINTS"])
     st.write("Modèle d'embedding :", MODELE_EMBED)
+    if st.session_state.get("erreur_chat"):
+        st.warning("Dernière erreur de l'assistant :")
+        st.code(st.session_state.erreur_chat)
     q = st.text_input("Question de test", value="Quels services sont disponibles dans l'hôpital ?")
     if st.button("Tester Qdrant", use_container_width=True):
         if not S["QDRANT_OK"]:
@@ -4389,24 +4351,30 @@ def page_diagnostic():
                 st.success(f"{len(docs)} document(s) retrouvé(s).")
                 for i, d in enumerate(docs, 1):
                     with st.expander(f"Document {i}"):
-                        st.write(d.page_content[:2500]); st.json(d.metadata)
+                        st.write(d.page_content[:2500])
+                        st.json(d.metadata)
             except Exception as e:
-                st.error("Échec de la recherche vectorielle."); st.code(repr(e))
+                st.error("Échec de la recherche vectorielle.")
+                st.code(repr(e))
     if st.button("🔄 Réinitialiser les services"):
-        st.cache_resource.clear(); st.rerun()
+        st.cache_resource.clear()
+        st.rerun()
+
 
 def page_apropos():
     entete()
     st.subheader("ℹ️ À propos de HospitalAI")
     st.write("HospitalAI est un prototype d'assistant numérique destiné à faciliter l'accès aux informations hospitalières.")
-    st.markdown("- **Streamlit** : interface utilisateur\n- **Orange Wolof-Qwen3-14B** : réponses en wolof\n- **Gemini 3.8 Flash** : réponses en français et en anglais\n- **Gemma 4** : modèle de secours\n- **BGE-M3** : embeddings multilingues\n- **Qdrant** : base vectorielle\n- **LangGraph** : orchestration RAG")
+    st.markdown("- **Streamlit** : interface utilisateur\n- **Gemini** : réponses (français, anglais, wolof) et transcription vocale\n- **Gemma 4 (Ollama)** : modèle de secours\n- **BGE-M3** : embeddings multilingues\n- **Qdrant** : base vectorielle\n- **LangGraph** : orchestration RAG")
     st.warning("Prototype d'information : pas de diagnostic médical, ne remplace pas l'avis d'un professionnel de santé.")
+
 
 def page_contact():
     entete()
     st.subheader("✉️ Contact")
     st.write(NOM_HOPITAL)
     st.info("Les coordonnées officielles doivent être renseignées et vérifiées par l'établissement avant la mise en production.")
+
 
 PAGES_FONCTIONS = {"Accueil": page_accueil, "Assistant IA": page_assistant, "Mes rendez-vous": page_rendezvous,
                    "Services": page_services, "FAQ": page_faq, "Diagnostic": page_diagnostic,
