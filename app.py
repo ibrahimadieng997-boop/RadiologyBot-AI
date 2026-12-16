@@ -962,7 +962,7 @@ def sidebar():
         )
         st.markdown('<div class="muted">ESPACE DE TRAVAIL</div>',unsafe_allow_html=True)
         for label,icon in [("Accueil","⌂"),("Assistant IA","▣"),("Historique","◷"),("Documents","▤"),("Paramètres","⚙")]:
-            if st.button(f"{icon}   {label}",key="nav_"+label,use_container_width=True): st.session_state.page=label
+            if st.button(f"{icon}   {label}",key="nav_"+label,width="stretch"): st.session_state.page=label
         st.markdown("---")
         if SERVICES["rag"]: st.success("RAG connecté")
         else: st.warning("RAG non connecté")
@@ -986,16 +986,16 @@ def render_chat():
         last=st.session_state.history[-1]["content"]
         c1,c2,c3=st.columns([1,1,1])
         with c1:
-            if st.button("🔊 Écouter la réponse",use_container_width=True):
+            if st.button("🔊 Écouter la réponse",width="stretch"):
                 try:
                     audio=speak_text(last,st.session_state.language)
                     if audio: render_audio_player(audio, speed=1.15)
                     else: st.info("La synthèse vocale Wolof n’est pas configurée. La réponse écrite reste disponible.")
                 except Exception as e: st.error(f"Synthèse vocale indisponible : {e}")
         with c2:
-            if st.button("▢ Copier la réponse",use_container_width=True): st.code(last)
+            if st.button("▢ Copier la réponse",width="stretch"): st.code(last)
         with c3:
-            if st.button("⌕ Voir les sources",use_container_width=True):
+            if st.button("⌕ Voir les sources",width="stretch"):
                 if st.session_state.last_sources:
                     for i,src in enumerate(st.session_state.last_sources,1): st.write(f"Source {i}",src)
                 else: st.info("Aucune source documentaire retournée pour cette réponse.")
@@ -1038,7 +1038,7 @@ with right:
     )
     # Visuel fourni par l'utilisateur : remplace l'ancienne petite carte à ondes.
     if VOICE_PANEL_PATH.exists():
-        st.image(str(VOICE_PANEL_PATH), use_container_width=True)
+        st.image(str(VOICE_PANEL_PATH), width="stretch")
     # Le visuel vocal est facultatif : l'enregistrement reste fonctionnel sans image.
 
     st.markdown(
@@ -1050,7 +1050,7 @@ with right:
     audio=st.audio_input("🎙 Enregistrer votre question",key="voice_input")
     if audio is not None:
         st.audio(audio)
-        if st.button("📝 Transcrire le message",use_container_width=True):
+        if st.button("📝 Transcrire le message",width="stretch"):
             try:
                 with st.spinner("Transcription en cours..."):
                     st.session_state.transcript=transcribe_audio(audio.getvalue(),getattr(audio,"type",None) or "audio/wav",st.session_state.language)
@@ -1080,7 +1080,7 @@ with right:
             "➤ Envoyer la transcription",
             key="send_transcription",
             type="primary",
-            use_container_width=True,
+            width="stretch",
             on_click=queue_transcription
         )
     st.markdown('<div class="footer-note">🛡️ <b>Information importante</b><br>RadiologyAI fournit des informations générales. Il ne réalise pas de diagnostic et ne remplace pas l’avis d’un professionnel de santé.</div>',unsafe_allow_html=True)
