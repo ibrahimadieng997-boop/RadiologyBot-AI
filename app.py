@@ -3,6 +3,8 @@
 # import streamlit as st
 # import streamlit.components.v1 as components
 # import requests
+# from pathlib import Path
+# import base64
 
 # # ----------------------------- CONFIGURATION -----------------------------
 # st.set_page_config(page_title="RadiologyAI | Assistant de radiologie", page_icon="🩻", layout="wide", initial_sidebar_state="expanded")
@@ -24,6 +26,27 @@
 # COLLECTION = os.getenv("COLLECTION", "radiologiehospital")
 # TOP_K = int(os.getenv("TOP_K", "4"))
 
+
+# # ----------------------------- VISUAL ASSETS -----------------------------
+# APP_DIR = Path(__file__).resolve().parent
+# ASSET_DIR = APP_DIR / "assets"
+# BANNER_PATH = ASSET_DIR / "radiology_banner.webp"
+# PROFILE_PATH = ASSET_DIR / "profile.webp"
+
+# def image_as_data_uri(path):
+#     """Charge une image locale et la convertit en URI intégrable dans le CSS/HTML."""
+#     try:
+#         raw = path.read_bytes()
+#         encoded = base64.b64encode(raw).decode("ascii")
+#         suffix = path.suffix.lower()
+#         mime = "image/webp" if suffix == ".webp" else "image/png"
+#         return f"data:{mime};base64,{encoded}"
+#     except Exception:
+#         return ""
+
+# BANNER_DATA = image_as_data_uri(BANNER_PATH)
+# PROFILE_DATA = image_as_data_uri(PROFILE_PATH)
+
 # # ----------------------------- PREMIUM THEME -----------------------------
 # CSS = r"""
 # <style>
@@ -38,8 +61,8 @@
 # [data-testid="stSidebar"] *{color:#eaf7ff}
 # [data-testid="stSidebar"] .stButton>button{background:transparent;border:1px solid transparent;color:#d8efff;text-align:left;border-radius:13px;padding:.72rem .85rem}
 # [data-testid="stSidebar"] .stButton>button:hover{background:#0b3859;border-color:#087f9d}
-# .brand{display:flex;align-items:center;gap:12px;padding:8px 2px 20px}.brand-icon{width:52px;height:52px;border:2px solid var(--cyan);border-radius:16px;display:grid;place-items:center;color:var(--cyan);font-size:28px;box-shadow:0 0 22px #00d9ff55}.brand-name{font-size:27px;font-weight:800;letter-spacing:-1px}.brand-name span{color:var(--cyan)}.brand-sub{font-size:11px;color:#9bbbd4;letter-spacing:.8px;text-transform:uppercase}
-# .hero{min-height:170px;border:1px solid #1d6591;border-radius:22px;padding:24px 28px;margin-bottom:16px;background:linear-gradient(90deg,#071c38f5 0%,#0a3156df 53%,#07345b99 100%),url('https://images.unsplash.com/photo-1559757175-0eb30cd8c063?auto=format&fit=crop&w=1500&q=85') center/cover;box-shadow:0 15px 45px #0005;display:flex;align-items:center;justify-content:space-between;gap:20px}
+# .brand{display:flex;align-items:center;gap:12px;padding:8px 2px 20px}.brand-photo{width:64px;height:64px;flex:0 0 64px;border-radius:50%;object-fit:cover;object-position:center 22%;border:2px solid var(--cyan);box-shadow:0 0 22px #00d9ff77}.brand-name{font-size:27px;font-weight:800;letter-spacing:-1px}.brand-name span{color:var(--cyan)}.brand-sub{font-size:11px;color:#9bbbd4;letter-spacing:.8px;text-transform:uppercase}
+# .hero{min-height:190px;border:1px solid #1d6591;border-radius:22px;padding:26px 30px;margin-bottom:16px;background:linear-gradient(90deg,rgba(3,17,38,.97) 0%,rgba(5,32,62,.86) 48%,rgba(4,30,58,.36) 100%),url('__BANNER_DATA__') center/cover no-repeat;box-shadow:0 15px 45px #0005;display:flex;align-items:center;justify-content:space-between;gap:20px}
 # .hero h1{font-size:clamp(25px,3vw,42px);line-height:1.15;margin:0 0 10px;color:#f6fbff;font-weight:800}.hero h1 span{color:var(--cyan);text-shadow:0 0 20px #00dfff66}.hero p{margin:0;color:#c4d8e9;font-size:14px;max-width:720px}.status{white-space:nowrap;border:1px solid #00d99b;border-radius:99px;padding:9px 14px;background:#052e38;color:#b9ffe8;font-weight:700;font-size:12px}.led{display:inline-block;width:9px;height:9px;background:#22e58b;border-radius:50%;margin-right:8px;box-shadow:0 0 12px #22e58b}
 # .feature-row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 16px}.feature{background:linear-gradient(135deg,#0d3458,#092541);border:1px solid #28658c;border-radius:15px;padding:12px 15px;display:flex;align-items:center;gap:12px;color:#eaf8ff}.feature b{display:block;font-size:13px}.feature small{color:#9fc0d9;font-size:11px}.feature .ico{font-size:24px;color:var(--cyan)}
 # .panel{background:linear-gradient(145deg,#082442ee,#061a33f2);border:1px solid #1c5a82;border-radius:20px;padding:17px;box-shadow:0 14px 35px #0003}.panel-title{font-weight:750;font-size:16px;margin-bottom:13px;color:#f2faff}.muted{color:#9dbbd3;font-size:12px}.chat-area{min-height:450px;max-height:620px;overflow-y:auto;padding:10px 5px}.bubble{max-width:90%;padding:14px 17px;border-radius:17px;margin:10px 0;line-height:1.55;font-size:14px;white-space:pre-wrap;box-shadow:0 6px 18px #0002}.bubble.user{margin-left:auto;background:linear-gradient(120deg,#1264a5,#0e477e);border:1px solid #3296d2;color:white;border-bottom-right-radius:5px}.bubble.bot{background:linear-gradient(145deg,#153957,#102d4a);border:1px solid #376789;color:#f2f8ff;border-bottom-left-radius:5px}.bubble .meta{display:block;text-align:right;color:#a9c7dc;font-size:10px;margin-top:7px}.bot-label{display:inline-block;border:1px solid #00bcd4;color:#4ceeff;border-radius:99px;padding:3px 9px;font-size:10px;font-weight:700;margin-bottom:8px}.warning{background:#0d3b60;border:1px solid #2876a6;border-radius:13px;padding:11px 13px;color:#d8efff;font-size:12px;margin-top:12px}
@@ -51,6 +74,7 @@
 # @media(max-width:1050px){.hero{padding:20px}.feature-row{grid-template-columns:1fr}.chat-area{min-height:300px}}
 # </style>
 # """
+# CSS = CSS.replace("__BANNER_DATA__", BANNER_DATA or "none")
 # st.markdown(CSS, unsafe_allow_html=True)
 
 # # ----------------------------- BACKEND -----------------------------
@@ -161,7 +185,7 @@
 #     buffer=io.BytesIO(); gTTS(text=text,lang=lang).write_to_fp(buffer); buffer.seek(0); return buffer.getvalue()
 
 # # ----------------------------- SESSION -----------------------------
-# for key,default in {"page":"Assistant IA","history":[],"language":"Français","transcript":"","audio_ready":False,"menu_open":False,"last_sources":[]}.items():
+# for key,default in {"page":"Assistant IA","history":[],"language":"Français","transcript":"","audio_ready":False,"menu_open":False,"last_sources":[],"transcript_widget_version":0,"pending_question":None}.items():
 #     if key not in st.session_state: st.session_state[key]=default
 
 # def status_html():
@@ -169,7 +193,18 @@
 
 # def sidebar():
 #     with st.sidebar:
-#         st.markdown('<div class="brand"><div class="brand-icon">🩻</div><div><div class="brand-name">Radiology<span>AI</span></div><div class="brand-sub">Assistant intelligent de radiologie</div></div></div>',unsafe_allow_html=True)
+#         photo_html = (
+#             f'<img class="brand-photo" src="{PROFILE_DATA}" alt="Photo du développeur">'
+#             if PROFILE_DATA else
+#             '<div class="brand-photo" style="display:grid;place-items:center;background:#0b3859">👤</div>'
+#         )
+#         st.markdown(
+#             f'<div class="brand">{photo_html}<div>'
+#             '<div class="brand-name">Radiology<span>AI</span></div>'
+#             '<div class="brand-sub">Assistant intelligent de radiologie</div>'
+#             '</div></div>',
+#             unsafe_allow_html=True
+#         )
 #         st.markdown('<div class="muted">ESPACE DE TRAVAIL</div>',unsafe_allow_html=True)
 #         for label,icon in [("Accueil","⌂"),("Assistant IA","▣"),("Historique","◷"),("Documents","▤"),("Paramètres","⚙")]:
 #             if st.button(f"{icon}   {label}",key="nav_"+label,use_container_width=True): st.session_state.page=label
@@ -247,11 +282,38 @@
 #                 st.session_state.audio_ready=True
 #             except Exception as e: st.error(f"Transcription impossible : {e}")
 #     if st.session_state.audio_ready:
-#         st.text_area("Transcription modifiable",key="transcript")
-#         if st.button("➤ Envoyer la transcription",type="primary",use_container_width=True):
-#             q=st.session_state.transcript.strip()
-#             if q: st.session_state.pending_question=q; st.session_state.audio_ready=False; st.session_state.transcript=""; process_pending(); st.rerun()
+#         transcript_key = f"transcript_editor_{st.session_state.transcript_widget_version}"
+#         st.text_area(
+#             "Transcription modifiable",
+#             value=st.session_state.transcript,
+#             key=transcript_key,
+#             height=110,
+#             placeholder="Vérifiez ou corrigez la transcription avant l'envoi."
+#         )
+
+#         def queue_transcription():
+#             # Le callback s'exécute avant la reconstruction des widgets.
+#             current_key = f"transcript_editor_{st.session_state.transcript_widget_version}"
+#             question = st.session_state.get(current_key, "").strip()
+#             if question:
+#                 st.session_state.pending_question = question
+#                 st.session_state.audio_ready = False
+#                 # Nouvelle clé au prochain rendu : aucune modification d'une clé widget déjà instanciée.
+#                 st.session_state.transcript_widget_version += 1
+
+#         st.button(
+#             "➤ Envoyer la transcription",
+#             key="send_transcription",
+#             type="primary",
+#             use_container_width=True,
+#             on_click=queue_transcription
+#         )
 #     st.markdown('<div class="footer-note">🛡️ <b>Information importante</b><br>RadiologyAI fournit des informations générales. Il ne réalise pas de diagnostic et ne remplace pas l’avis d’un professionnel de santé.</div>',unsafe_allow_html=True)
+
+# # Traiter une question mise en attente par le callback vocal.
+# if st.session_state.get("pending_question"):
+#     process_pending()
+#     st.rerun()
 
 # st.markdown('<div style="text-align:center;color:#789bb8;font-size:11px;padding:20px">RadiologyAI · Prototype de démonstration · '+html.escape(HOSPITAL)+'</div>',unsafe_allow_html=True)
 import os, re, html, time, uuid
@@ -288,6 +350,7 @@ APP_DIR = Path(__file__).resolve().parent
 ASSET_DIR = APP_DIR / "assets"
 BANNER_PATH = ASSET_DIR / "radiology_banner.webp"
 PROFILE_PATH = ASSET_DIR / "profile.webp"
+VOICE_PANEL_PATH = ASSET_DIR / "voice_panel.webp"
 
 def image_as_data_uri(path):
     """Charge une image locale et la convertit en URI intégrable dans le CSS/HTML."""
@@ -325,7 +388,7 @@ header[data-testid="stHeader"]{background:transparent}
 .stTextInput input,.stTextArea textarea,.stSelectbox div[data-baseweb="select"]>div{background:#0a2b4b!important;color:#effaff!important;border:1px solid #32719a!important;border-radius:12px!important}.stTextInput label,.stSelectbox label,.stAudioInput label{color:#cde7f7!important}
 .stButton>button{background:linear-gradient(120deg,#0c466c,#0b7591);color:white;border:1px solid #2aa5c2;border-radius:12px;font-weight:650;min-height:42px;transition:.2s}.stButton>button:hover{border-color:#28f0ff;box-shadow:0 0 18px #00dfff55;transform:translateY(-1px)}.stButton>button[kind="primary"]{background:linear-gradient(110deg,#00b9d2,#087eae);border:1px solid #4df3ff;color:#001a2d}
 [data-testid="stChatInput"] textarea{background:#0b2e4e!important;color:white!important;border:1px solid #3983ad!important;border-radius:16px!important}
-.voice-card{background:linear-gradient(145deg,#0a3153,#071d36);border:1px solid #2a7198;border-radius:18px;padding:16px;margin-bottom:14px}.mic{font-size:42px;text-align:center;color:#22e8f4;text-shadow:0 0 20px #00dfff}.wave{font-size:22px;letter-spacing:3px;text-align:center;color:#1ce8f5;margin:4px 0 10px}.lang-option{border:1px solid #326d91;border-radius:12px;padding:10px 12px;margin:7px 0;background:#092844}.lang-active{border:1px solid #16e5ed;background:linear-gradient(90deg,#075477,#0b3657);box-shadow:0 0 14px #00dfff33}.footer-note{border:1px solid #2c668c;border-radius:14px;padding:13px;background:#092b49;color:#c7e2f4;font-size:12px}
+.voice-card{background:linear-gradient(145deg,#0a3153,#071d36);border:1px solid #2a7198;border-radius:18px;padding:16px;margin-bottom:14px}.voice-heading{font-weight:800;font-size:18px;color:#f2faff;margin-bottom:4px}.voice-hint{color:#a9c4dc;font-size:12px;margin-bottom:10px}.voice-visual img{border-radius:18px;border:1px solid #267da3;box-shadow:0 0 24px #00dfff22}.stAudioInput button{width:76px!important;height:76px!important;min-width:76px!important;border-radius:50%!important;background:linear-gradient(145deg,#20d878,#079e61)!important;border:3px solid #8bffd0!important;box-shadow:0 0 0 7px #19d87920,0 0 28px #19d87988!important;color:white!important;display:flex!important;align-items:center!important;justify-content:center!important;margin:10px auto!important;transition:transform .18s ease,box-shadow .18s ease!important}.stAudioInput button:hover{transform:scale(1.06)!important;box-shadow:0 0 0 9px #19d87925,0 0 34px #19d879aa!important}.stAudioInput button svg{width:30px!important;height:30px!important;fill:white!important;color:white!important}.stAudioInput [data-testid="stWidgetLabel"]{text-align:center!important;color:#d8f7ff!important}.lang-option{border:1px solid #326d91;border-radius:12px;padding:10px 12px;margin:7px 0;background:#092844}.lang-active{border:1px solid #16e5ed;background:linear-gradient(90deg,#075477,#0b3657);box-shadow:0 0 14px #00dfff33}.footer-note{border:1px solid #2c668c;border-radius:14px;padding:13px;background:#092b49;color:#c7e2f4;font-size:12px}
 hr{border-color:#1a496b!important}
 @media(max-width:1050px){.hero{padding:20px}.feature-row{grid-template-columns:1fr}.chat-area{min-height:300px}}
 </style>
@@ -525,10 +588,26 @@ with left:
     if st.session_state.history and st.button("🗑 Effacer la conversation",key="clear_chat"):
         st.session_state.history=[]; st.session_state.last_sources=[]; st.rerun()
 with right:
-    st.markdown('<div class="voice-card"><div class="panel-title">🎙 Assistant vocal</div><div class="muted">Posez votre question à l’oral</div><div class="wave">▁▂▃▅▇▅▃▂▅▇▆▃▂▁</div></div>',unsafe_allow_html=True)
+    st.markdown(
+        '<div class="voice-card">'
+        '<div class="voice-heading">🎙 Assistant vocal</div>'
+        '<div class="voice-hint">Posez votre question à l’oral</div>'
+        '</div>',
+        unsafe_allow_html=True
+    )
+    # Visuel fourni par l'utilisateur : remplace l'ancienne petite carte à ondes.
+    if VOICE_PANEL_PATH.exists():
+        st.image(str(VOICE_PANEL_PATH), use_container_width=True)
+    else:
+        st.warning("Visuel vocal introuvable : vérifiez assets/voice_panel.webp.")
+
+    st.markdown(
+        '<div style="text-align:center;color:#b9d9ec;font-size:12px;'
+        'margin:8px 0 4px">Appuyez pour démarrer, puis pour arrêter l’enregistrement</div>',
+        unsafe_allow_html=True
+    )
     st.selectbox("Langue de conversation",["Français","Wolof","English"],key="language",format_func=lambda x:{"Français":"🇫🇷  Français","Wolof":"🇸🇳  Wolof","English":"🇬🇧  English"}[x])
-    st.markdown('<div class="muted">ENREGISTREMENT VOCAL</div>',unsafe_allow_html=True)
-    audio=st.audio_input("Enregistrer votre question",key="voice_input")
+    audio=st.audio_input("🎙 Enregistrer votre question",key="voice_input")
     if audio is not None:
         st.audio(audio)
         if st.button("📝 Transcrire le message",use_container_width=True):
