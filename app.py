@@ -3633,7 +3633,7 @@ import requests
 for _key in (
     "OLLAMA_BASE_URL", "QDRANT_URL", "QDRANT_API_KEY", "GEMINI_API_KEY",
     "MODELE_CHAT", "MODELE_GEMINI", "MODELE_EMBED", "COLLECTION",
-    "MODELE_WOLOF_OLLAMA",
+    "MODELE_WOLOF_OLLAMA", "MODELE_GEMINI_SECOURS",
 ):
     try:
         _value = st.secrets.get(_key)
@@ -3654,6 +3654,8 @@ MODELE_EMBED = os.environ.get("MODELE_EMBED", "bge-m3")
 # Optionnel : un modèle wolof servi par votre Ollama (ex. une version GGUF).
 MODELE_WOLOF_OLLAMA = os.environ.get("MODELE_WOLOF_OLLAMA", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+# Modèle Gemini de secours (chat + vocal) si le principal est surchargé (503) ou indisponible.
+MODELE_GEMINI_SECOURS = os.environ.get("MODELE_GEMINI_SECOURS", "gemini-3.5-flash").strip()
 
 COLLECTION = os.environ.get("COLLECTION", "radiologiehospital")
 K = 4
@@ -3854,16 +3856,52 @@ def verifier_ollama():
         return False, False, False, False, str(e)
 
 
+def _avec_reessais(fonction, essais=3):
+    """Réessaie quand Gemini est surchargé (503) ou limité (429)."""
+    import time
+    attente = 2
+    derniere = None
+    for _ in range(essais):
+        try:
+            return fonction()
+        except Exception as e:
+            derniere = e
+            msg = repr(e)
+            if not any(c in msg for c in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "overloaded")):
+                raise
+            time.sleep(attente)
+            attente *= 2
+    raise derniere
+
+
+def _essayer_modeles_gemini(appel):
+    """Essaie le modèle principal (avec réessais), puis le modèle de secours."""
+    modeles = [MODELE_GEMINI]
+    if MODELE_GEMINI_SECOURS and MODELE_GEMINI_SECOURS != MODELE_GEMINI:
+        modeles.append(MODELE_GEMINI_SECOURS)
+    derniere = None
+    for modele in modeles:
+        try:
+            return _avec_reessais(lambda: appel(modele))
+        except Exception as e:
+            derniere = e
+    raise derniere
+
+
 def _appel_gemini(systeme, prompt):
     from google import genai
     from google.genai import types
     client = genai.Client(api_key=GEMINI_API_KEY)
-    r = client.models.generate_content(
-        model=MODELE_GEMINI,
-        contents=prompt,
-        config=types.GenerateContentConfig(system_instruction=systeme),
-    )
-    return (r.text or "").strip()
+
+    def appel(modele):
+        r = client.models.generate_content(
+            model=modele,
+            contents=prompt,
+            config=types.GenerateContentConfig(system_instruction=systeme),
+        )
+        return (r.text or "").strip()
+
+    return _essayer_modeles_gemini(appel)
 
 
 def _appel_ollama(llm, systeme, prompt):
@@ -3938,23 +3976,25 @@ EXTRAITS DOCUMENTAIRES :
 
 
 def transcrire_audio(audio_bytes, mime_type, langue):
-    """Voix -> texte avec Gemini."""
+    """Voix -> texte avec Gemini (réessais + modèle de secours)."""
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY est absente : la transcription vocale est impossible.")
     from google import genai
     from google.genai import types
     nom_langue = {"Français": "français", "English": "English", "Wolof": "wolof"}.get(langue, "français")
     client = genai.Client(api_key=GEMINI_API_KEY)
-    r = client.models.generate_content(
-        model=MODELE_GEMINI,
-        contents=[
-            "Transcris fidèlement cet enregistrement audio. Langue parlée : " + nom_langue + ". "
-            "Réponds uniquement avec la transcription, sans commentaire ni guillemets. "
-            "S'il n'y a aucune parole audible, réponds par une chaîne vide.",
-            types.Part.from_bytes(data=audio_bytes, mime_type=mime_type or "audio/wav"),
-        ],
-    )
-    return (r.text or "").strip()
+    contenu = [
+        "Transcris fidèlement cet enregistrement audio. Langue parlée : " + nom_langue + ". "
+        "Réponds uniquement avec la transcription, sans commentaire ni guillemets. "
+        "S'il n'y a aucune parole audible, réponds par une chaîne vide.",
+        types.Part.from_bytes(data=audio_bytes, mime_type=mime_type or "audio/wav"),
+    ]
+
+    def appel(modele):
+        r = client.models.generate_content(model=modele, contents=contenu)
+        return (r.text or "").strip()
+
+    return _essayer_modeles_gemini(appel)
 
 
 @st.cache_resource(show_spinner="Connexion aux services HospitalAI...")
@@ -4176,6 +4216,7 @@ def envoyer_transcription():
     if texte:
         st.session_state.pending = texte
     st.session_state["texte_audio"] = ""
+    st.session_state["audio_pret"] = False
     st.session_state.audio_n += 1  # remet l'enregistreur à zéro
 
 
@@ -4226,13 +4267,14 @@ def page_assistant():
                                              st.session_state.langue_chat)
                 if texte:
                     st.session_state["texte_audio"] = texte
+                    st.session_state["audio_pret"] = True
                 else:
                     st.warning("Aucune parole détectée. Réessayez dans un endroit calme.")
             except Exception as e:
-                st.error("La transcription a échoué. Vous pouvez écrire votre question dans le champ de texte.")
+                st.error("La transcription a échoué. Réessayez dans un instant ou écrivez votre question dans le champ de texte.")
                 st.session_state.erreur_chat = "Transcription : " + repr(e)
 
-        if st.session_state.get("texte_audio"):
+        if st.session_state.get("audio_pret"):
             st.text_area("Texte reconnu (modifiable avant envoi)", key="texte_audio", height=110)
             st.button("📨 Envoyer à HospitalAI", key="btn_envoyer_audio", type="primary",
                       use_container_width=True, on_click=envoyer_transcription)
@@ -4325,7 +4367,7 @@ def page_diagnostic():
             st.caption(str(detail))
 
     ligne("Serveur Ollama", S["OLLAMA_OK"], S["OLLAMA_ERREUR"] or OLLAMA_URL)
-    ligne("Clé Gemini (chat + vocal)", S["GEMINI_OK"], MODELE_GEMINI)
+    ligne("Clé Gemini (chat + vocal)", S["GEMINI_OK"], "Principal : " + MODELE_GEMINI + " | Secours : " + (MODELE_GEMINI_SECOURS or "aucun"))
     ligne("Modèle Gemma (secours)", S["GEMMA_OK"], MODELE_CHAT)
     ligne("Modèle BGE-M3", S["BGE_OK"], MODELE_EMBED)
     if MODELE_WOLOF_OLLAMA:
