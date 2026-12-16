@@ -471,7 +471,7 @@ def answer_question(question, language, history):
         system=f"""Tu es RadiologyAI, assistant d'information du service de radiologie de {HOSPITAL}. {lang_rules[state['language']]}
 RÈGLES : informations propres à l'établissement uniquement depuis les sources; si les sources sont absentes ou insuffisantes, dis-le clairement. Ne pose jamais de diagnostic, ne prescris aucun traitement et n'interprète pas une image médicale. Pour urgence ou symptômes graves, recommande de contacter immédiatement les urgences ou un professionnel de santé. Ne remplace jamais un professionnel de santé. Réponds clairement et avec empathie.
 DOCUMENTS RÉCUPÉRÉS :\n{state['context']}"""
-        recent="\n".join(f"{m['role']}: {m['content']}" for m in state['history'][-6:])
+        recent = "\n".join(f"{m['role']}: {m['content'][:500]}"for m in state['history'][-3:])
         prompt=f"Conversation récente:\n{recent}\n\nQuestion: {state['question']}"
         return {"answer":gemini_generate(system,prompt)}
     graph=StateGraph(RagState)
