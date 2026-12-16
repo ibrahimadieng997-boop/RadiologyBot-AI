@@ -5,3 +5,11 @@ gTTS
 qdrant-client
 langchain-ollama
 langchain-qdrant
+
+streamlit>=1.40
+requests
+google-genai
+gTTS
+qdrant-client
+langchain-ollama
+langchain-qdrant
