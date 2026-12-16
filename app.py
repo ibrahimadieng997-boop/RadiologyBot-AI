@@ -651,7 +651,6 @@
 #     st.rerun()
 
 # st.markdown('<div style="text-align:center;color:#789bb8;font-size:11px;padding:20px">RadiologyAI · Prototype de démonstration · '+html.escape(HOSPITAL)+'</div>',unsafe_allow_html=True)
-
 import os, re, html, time, uuid
 from datetime import datetime
 import streamlit as st
@@ -690,7 +689,10 @@ MODEL_EMBED = os.getenv("MODELE_EMBED", "bge-m3")
 MODEL_CHAT = os.getenv("MODELE_CHAT", "gemma4:e4b")
 MODEL_WOLOF = os.getenv("MODELE_WOLOF_OLLAMA", "").strip()
 COLLECTION = os.getenv("COLLECTION", "radiologiehospital")
-TOP_K = int(os.getenv("TOP_K", "4"))
+try:
+    TOP_K = max(1, min(int(os.getenv("TOP_K", "4")), 10))
+except (TypeError, ValueError):
+    TOP_K = 4
 
 
 # ----------------------------- VISUAL ASSETS -----------------------------
@@ -745,52 +747,69 @@ CSS = CSS.replace("__BANNER_DATA__", BANNER_DATA or "none")
 st.markdown(CSS, unsafe_allow_html=True)
 
 # ----------------------------- BACKEND -----------------------------
-def gemini_generate(system_prompt, prompt):
-    """
-    Génère une réponse en essayant les modèles dans l'ordre :
-    Gemini principal -> Gemini secours -> Gemma secours.
-    Aucun retry répétitif sur une limite de quota quotidienne.
-    """
+def _is_daily_quota_error(exc):
+    message = str(exc).lower()
+    markers = (
+        "generate_content_free_tier_requests", "requests per day",
+        "per day", "daily limit", "quota exceeded", "quotaexceeded",
+        "resource_exhausted"
+    )
+    return any(marker in message for marker in markers)
+
+
+def _is_transient_error(exc):
+    message = str(exc).lower()
+    return any(marker in message for marker in ("503", "unavailable", "temporarily", "timeout", "deadline exceeded", "500", "502", "504"))
+
+
+def _gemini_client():
     if not GEMINI_KEY:
-        raise RuntimeError("GEMINI_API_KEY manquante dans les secrets Streamlit.")
-
+        raise RuntimeError("GEMINI_API_KEY absente. Ajoutez-la dans les secrets Streamlit.")
     from google import genai
-    from google.genai import types
+    return genai.Client(api_key=GEMINI_KEY)
 
-    client = genai.Client(api_key=GEMINI_KEY)
-    models = list(dict.fromkeys(
-        model for model in (MODEL_GEMINI, MODEL_GEMINI_BACKUP, MODEL_SECOURS)
-        if model
-    ))
+
+def gemini_generate(system_prompt, prompt):
+    """Gemini principal, Gemini secondaire, puis Gemma texte. Pas de boucle de retry sur quota."""
+    from google.genai import types
+    client = _gemini_client()
+    models = list(dict.fromkeys(m.strip() for m in (MODEL_GEMINI, MODEL_GEMINI_BACKUP, MODEL_SECOURS) if m and m.strip()))
     errors = []
+    if not models:
+        raise RuntimeError("Aucun modèle IA n'est configuré.")
 
     for model in models:
-        try:
-            result = client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_prompt,
-                    temperature=0.3,
-                    max_output_tokens=800
+        attempts = 2 if model == MODEL_SECOURS else 1
+        for attempt in range(attempts):
+            try:
+                response = client.models.generate_content(
+                    model=model,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt,
+                        max_output_tokens=800
+                    )
                 )
-            )
-            answer = (result.text or "").strip()
-            if answer:
-                return answer
-            errors.append(f"{model}: réponse vide.")
-        except Exception as exc:
-            error_text = str(exc)
-            errors.append(f"{model}: {error_text}")
-            # On passe directement au modèle suivant. Ne pas attendre ni
-            # répéter une requête quand le quota journalier est épuisé.
-            continue
+                answer = (response.text or "").strip()
+                if answer:
+                    return answer
+                errors.append(f"{model}: réponse vide.")
+                break
+            except Exception as exc:
+                errors.append(f"{model}: {exc}")
+                # Une limite quotidienne ne se corrige pas en répétant la requête.
+                if _is_daily_quota_error(exc):
+                    break
+                # Un seul nouvel essai sur surcharge temporaire, puis modèle suivant.
+                if attempt == 0 and attempts == 2 and _is_transient_error(exc):
+                    time.sleep(2)
+                    continue
+                break
 
-    details = "\\n".join(errors)
+    detail = "\n".join(errors[-6:])
     raise RuntimeError(
-        "Aucun modèle configuré n'a pu répondre. "
-        "Vérifiez les quotas, les identifiants des modèles et la clé API. "
-        f"Détails : {details}"
+        "Les modèles IA configurés sont indisponibles. Un quota journalier 429 exige d'attendre son renouvellement ou d'activer une offre adaptée; un 503 indique une surcharge temporaire. "
+        f"Détails techniques : {detail}"
     )
 
 def ollama_status():
@@ -839,10 +858,15 @@ def answer_question(question, language, history):
         context="Aucun extrait documentaire n'a été récupéré. Ne donne aucune information spécifique à l'établissement qui ne soit pas sourcée."
         sources=[]
         if SERVICES["rag"]:
-            docs=SERVICES["vectorstore"].similarity_search(state["question"],k=TOP_K)
-            if docs:
-                context="\n\n".join(f"SOURCE {i+1}: {d.page_content}" for i,d in enumerate(docs))
-                sources=[d.metadata for d in docs]
+            try:
+                docs = SERVICES["vectorstore"].similarity_search(state["question"], k=TOP_K)
+                if docs:
+                    context = "\n\n".join(f"SOURCE {i+1}: {d.page_content}" for i, d in enumerate(docs))
+                    sources = [d.metadata for d in docs]
+            except Exception as exc:
+                # Une panne de recherche documentaire ne doit pas faire planter l'interface.
+                context = f"Recherche documentaire temporairement indisponible ({type(exc).__name__}). Ne donne aucune information spécifique à l'établissement non vérifiée."
+                sources = []
         return {"context":context,"sources":sources}
     def generate(state):
         lang_rules={"Français":"Réponds exclusivement en français.","Wolof":"Réponds en wolof sénégalais simple, en alphabet latin. Si tu n'es pas certain d'une traduction, indique-le et ajoute un bref résumé en français.","English":"Answer exclusively in English."}
@@ -859,47 +883,31 @@ DOCUMENTS RÉCUPÉRÉS :\n{state['context']}"""
     return result["answer"],result["sources"]
 
 def transcribe_audio(audio_bytes, mime, language):
-    """Transcription audio avec les deux modèles Gemini configurés."""
-    if not GEMINI_KEY:
-        raise RuntimeError("Clé Gemini absente.")
-
-    from google import genai
+    """Transcrit l'audio avec les modèles Gemini; respecte les limites de quota."""
+    if not audio_bytes:
+        raise RuntimeError("Aucun audio reçu. Enregistrez votre question avant de transcrire.")
+    client = _gemini_client()
     from google.genai import types
-
-    client = genai.Client(api_key=GEMINI_KEY)
-    names = {
-        "Français": "français",
-        "Wolof": "wolof sénégalais",
-        "English": "anglais"
-    }
-    part = types.Part.from_bytes(
-        data=audio_bytes,
-        mime_type=mime or "audio/wav"
-    )
-    prompt = (
-        f"Transcris fidèlement cet enregistrement en {names[language]}. "
-        "Réponds uniquement avec les paroles transcrites."
-    )
-
+    language_names = {"Français": "français", "Wolof": "wolof sénégalais", "English": "anglais"}
+    target = language_names.get(language, "français")
+    audio_part = types.Part.from_bytes(data=audio_bytes, mime_type=mime or "audio/webm")
+    prompt = f"Transcris fidèlement cet enregistrement en {target}. Réponds uniquement avec les paroles transcrites, sans commentaire."
     errors = []
-    # Gemma est conservé pour la génération de texte ; on ne suppose pas
-    # qu'il accepte l'audio. La transcription utilise les modèles Gemini.
     for model in (MODEL_GEMINI, MODEL_GEMINI_BACKUP):
         if not model:
             continue
         try:
-            result = client.models.generate_content(
-                model=model,
-                contents=[prompt, part]
-            )
-            transcript = (result.text or "").strip()
+            response = client.models.generate_content(model=model, contents=[prompt, audio_part])
+            transcript = (response.text or "").strip()
             if transcript:
                 return transcript
-            errors.append(f"{model}: transcription vide.")
+            errors.append(f"{model}: transcription vide")
         except Exception as exc:
             errors.append(f"{model}: {exc}")
-
-    raise RuntimeError("Transcription impossible avec les modèles Gemini. " + " | ".join(errors))
+            if _is_daily_quota_error(exc):
+                # Les deux alias Gemini peuvent partager le même quota de projet.
+                break
+    raise RuntimeError("Transcription indisponible. Vérifiez le quota audio Gemini et le type MIME de l'enregistrement. " + " | ".join(errors))
 
 def speak_text(text,language):
     # gTTS ne propose pas de voix Wolof native : on ne prétend pas la prendre en charge.
@@ -936,7 +944,7 @@ for key,default in {"page":"Assistant IA","history":[],"language":"Français","t
     if key not in st.session_state: st.session_state[key]=default
 
 def status_html():
-    return '<span class="status"><span class="led"></span>Interface active</span>'
+    return '<span class="status"><span class="led"></span>Application démarrée</span>'
 
 def sidebar():
     with st.sidebar:
@@ -1001,7 +1009,12 @@ def process_pending():
             reply,sources=answer_question(q,st.session_state.language,st.session_state.history[:-1])
             st.session_state.last_sources=sources
         except Exception as e:
-            reply=f"Je ne peux pas traiter votre demande pour le moment. Vérifiez la connexion aux services IA. Détail technique : {e}"
+            technical = str(e).replace("\n", " | ")[:1200]
+            reply = (
+                "Je ne peux pas traiter votre demande pour le moment. "
+                "Vérifiez la disponibilité des modèles IA, le quota Gemini et les connexions aux services.\n\n"
+                f"Détail technique : {technical}"
+            )
             st.session_state.last_sources=[]
     st.session_state.history.append({"role":"assistant","content":reply,"time":datetime.now().strftime("%H:%M")})
 
@@ -1026,8 +1039,7 @@ with right:
     # Visuel fourni par l'utilisateur : remplace l'ancienne petite carte à ondes.
     if VOICE_PANEL_PATH.exists():
         st.image(str(VOICE_PANEL_PATH), use_container_width=True)
-    else:
-        st.warning("Visuel vocal introuvable : vérifiez assets/voice_panel.webp.")
+    # Le visuel vocal est facultatif : l'enregistrement reste fonctionnel sans image.
 
     st.markdown(
         '<div style="text-align:center;color:#b9d9ec;font-size:12px;'
