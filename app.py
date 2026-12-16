@@ -3622,806 +3622,1064 @@
 # RAG agentique + Qdrant Cloud + Ollama + mémoire SQLite
 # Adapté de votre notebook chatbot_multilingue (3).ipynb
 # ============================================================
-import os, re, json, uuid, html, textwrap
+# import os, re, json, uuid, html, textwrap
+# from datetime import datetime
+# import streamlit as st
+# import requests
+
+# # ------------------------------------------------------------
+# # SECRETS STREAMLIT CLOUD -> VARIABLES D'ENVIRONNEMENT
+# # ------------------------------------------------------------
+# for _key in (
+#     "OLLAMA_BASE_URL", "QDRANT_URL", "QDRANT_API_KEY", "GEMINI_API_KEY",
+#     "MODELE_CHAT", "MODELE_GEMINI", "MODELE_EMBED", "COLLECTION",
+#     "MODELE_WOLOF_OLLAMA", "MODELE_GEMINI_SECOURS",
+# ):
+#     try:
+#         _value = st.secrets.get(_key)
+#         if _value is not None and str(_value).strip():
+#             os.environ[_key] = str(_value).strip()
+#     except Exception:
+#         pass
+
+# st.set_page_config(page_title="HospitalAI | Hôpital Régional de Thiès", page_icon="🏥",
+#                    layout="wide", initial_sidebar_state="expanded")
+
+# NOM_HOPITAL = "Hôpital Régional de Thiès"
+# OLLAMA_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").strip().rstrip("/")
+
+# MODELE_CHAT = os.environ.get("MODELE_CHAT", "gemma4:e4b")            # secours
+# MODELE_GEMINI = os.environ.get("MODELE_GEMINI", "gemini-3.8-flash")  # chat + vocal
+# MODELE_EMBED = os.environ.get("MODELE_EMBED", "bge-m3")
+# # Optionnel : un modèle wolof servi par votre Ollama (ex. une version GGUF).
+# MODELE_WOLOF_OLLAMA = os.environ.get("MODELE_WOLOF_OLLAMA", "").strip()
+# GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+# # Modèle Gemini de secours (chat + vocal) si le principal est surchargé (503) ou indisponible.
+# MODELE_GEMINI_SECOURS = os.environ.get("MODELE_GEMINI_SECOURS", "gemini-3.5-flash").strip()
+
+# COLLECTION = os.environ.get("COLLECTION", "radiologiehospital")
+# K = 4
+# QDRANT_URL = os.environ.get("QDRANT_URL", "").strip()
+# QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY", "").strip()
+
+# # ============================================================
+# # SVG
+# # ============================================================
+# ROBOT_SVG = """
+# <svg viewBox="0 0 240 300" xmlns="http://www.w3.org/2000/svg" class="robot-svg">
+#  <defs>
+#   <linearGradient id="gh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfe2f7"/></linearGradient>
+#   <linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dbe9f8"/></linearGradient>
+#   <linearGradient id="gv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#0b1f4d"/></linearGradient>
+#  </defs>
+#  <ellipse cx="120" cy="290" rx="70" ry="8" fill="#0b1f4d" opacity=".15"/>
+#  <g class="float">
+#   <line x1="120" y1="18" x2="120" y2="40" stroke="#1d4ed8" stroke-width="5" stroke-linecap="round"/>
+#   <circle cx="120" cy="14" r="8" fill="#22c55e" class="pulse"/>
+#   <rect x="34" y="78" width="16" height="44" rx="8" fill="#1d4ed8"/>
+#   <rect x="190" y="78" width="16" height="44" rx="8" fill="#1d4ed8"/>
+#   <path d="M42 80 Q120 -5 198 80" fill="none" stroke="#1d4ed8" stroke-width="6"/>
+#   <rect x="46" y="40" width="148" height="110" rx="48" fill="url(#gh)" stroke="#b6cdea" stroke-width="2"/>
+#   <rect x="62" y="58" width="116" height="74" rx="34" fill="url(#gv)"/>
+#   <ellipse class="eye" cx="96" cy="92" rx="13" ry="15" fill="#38bdf8"/>
+#   <ellipse class="eye" cx="144" cy="92" rx="13" ry="15" fill="#38bdf8"/>
+#   <circle cx="100" cy="86" r="4" fill="#fff"/><circle cx="148" cy="86" r="4" fill="#fff"/>
+#   <path d="M104 116 Q120 128 136 116" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+#   <circle cx="72" cy="112" r="6" fill="#f9a8d4" opacity=".55"/><circle cx="168" cy="112" r="6" fill="#f9a8d4" opacity=".55"/>
+#   <path d="M64 168 Q120 150 176 168 L186 270 Q120 285 54 270 Z" fill="url(#gb)" stroke="#b6cdea" stroke-width="2"/>
+#   <path d="M104 160 L120 200 L136 160" fill="#1d4ed8"/>
+#   <rect x="140" y="222" width="26" height="22" rx="4" fill="#fff" stroke="#b6cdea"/>
+#   <path d="M146 233 h14 M153 226 v14" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/>
+#   <path d="M84 160 C70 210 92 240 112 232 C130 226 134 206 124 192" fill="none" stroke="#334155" stroke-width="5" stroke-linecap="round"/>
+#   <path d="M156 160 C170 200 150 228 130 224" fill="none" stroke="#334155" stroke-width="5" stroke-linecap="round"/>
+#   <circle cx="118" cy="236" r="13" fill="#94a3b8" stroke="#334155" stroke-width="4"/>
+#   <circle cx="118" cy="236" r="5" fill="#e2e8f0"/>
+#   <rect x="30" y="178" width="28" height="70" rx="14" fill="url(#gb)" stroke="#b6cdea" stroke-width="2"/>
+#   <g class="wave"><rect x="182" y="170" width="28" height="64" rx="14" fill="url(#gb)" stroke="#b6cdea" stroke-width="2"/>
+#   <circle cx="196" cy="168" r="13" fill="#e8f1fb" stroke="#b6cdea" stroke-width="2"/></g>
+#  </g>
+# </svg>
+# """
+
+# MINI_SVG = """
+# <svg viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg">
+#  <circle cx="30" cy="30" r="30" fill="#dbeafe"/>
+#  <rect x="10" y="12" width="40" height="34" rx="14" fill="#fff" stroke="#1d4ed8" stroke-width="2"/>
+#  <rect x="15" y="18" width="30" height="21" rx="9" fill="#0b1f4d"/>
+#  <ellipse class="eye" cx="24" cy="28" rx="3.5" ry="4.5" fill="#38bdf8"/>
+#  <ellipse class="eye" cx="36" cy="28" rx="3.5" ry="4.5" fill="#38bdf8"/>
+#  <path d="M26 34 Q30 37 34 34" stroke="#38bdf8" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+#  <path d="M14 50 Q30 42 46 50" stroke="#475569" stroke-width="2.5" fill="none"/>
+# </svg>
+# """
+
+# HEART_SVG = """
+# <svg viewBox="0 0 48 48" width="46" height="46" xmlns="http://www.w3.org/2000/svg">
+#  <path d="M24 42S6 31 6 18c0-6 4.5-10 10-10 4 0 6.500 2 8 4.500C25.500 10 28 8 32 8c5.500 0 10 4 10 10 0 13-18 24-18 24z" fill="#fff" stroke="#1d4ed8" stroke-width="3"/>
+#  <polyline points="9,24 18,24 21,17 26,31 29,24 39,24" fill="none" stroke="#1d4ed8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+# </svg>
+# """
+
+# CSS = """
+# <style>
+# @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+# html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
+# #MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] { display:none !important; }
+# header[data-testid="stHeader"] { background: transparent; }
+# .stApp { background: linear-gradient(160deg,#eaf2ff 0%,#f6faff 45%,#e6f0fb 100%); color:#0b1f4d; }
+# .block-container { padding-top: 1.2rem; padding-bottom: 5rem; max-width: 1180px; }
+# [data-testid="stSidebar"] { background: linear-gradient(180deg,#0b2a6b,#0a2058 60%,#071a45); }
+# [data-testid="stSidebar"] * { color:#fff !important; }
+# [data-testid="stSidebar"] .stButton>button { background:transparent; border:0; text-align:left; justify-content:flex-start;
+#    box-shadow:none; border-radius:10px; padding:.65rem .9rem; font-weight:600; }
+# [data-testid="stSidebar"] .stButton>button:hover { background:rgba(255,255,255,.14); }
+# [data-testid="stSidebar"] .stButton>button[kind="primary"] { background:#1d4ed8; }
+
+# .brand { display:flex; align-items:center; gap:12px; }
+# .brand b { font-size:26px; font-weight:800; letter-spacing:-.5px; }
+# .brand b span { color:#38bdf8; }
+# .brand small { display:block; font-size:12px; opacity:.85; font-weight:500; }
+
+# .hero { background: linear-gradient(120deg,#0b2a6b,#1d4ed8 60%,#0ea5e9); color:#fff; border-radius:22px;
+#    padding:22px 26px; display:flex; align-items:center; justify-content:space-between; gap:16px;
+#    box-shadow:0 14px 34px rgba(11,42,107,.25); margin-bottom:16px; flex-wrap:wrap; }
+# .hero .brand b { color:#fff; font-size:32px; } .hero .brand b span{color:#7dd3fc;}
+# .badge-on { background:#dcfce7; color:#166534; padding:7px 14px; border-radius:99px; font-weight:700; font-size:13px; }
+# .badge-off { background:#fee2e2; color:#991b1b; padding:7px 14px; border-radius:99px; font-weight:700; font-size:13px; }
+# .dot-on{display:inline-block;width:9px;height:9px;border-radius:50%;background:#22c55e;margin-right:6px;animation:pulse 1.6s infinite}
+
+# .chips { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin-bottom:18px; }
+# .chip { background:#fff; border:1px solid #dbe7f5; border-radius:16px; padding:14px 8px; text-align:center;
+#    font-weight:600; font-size:13px; color:#0b2a6b; box-shadow:0 6px 16px rgba(11,42,107,.07); transition:.2s; }
+# .chip:hover { transform:translateY(-3px); box-shadow:0 12px 24px rgba(11,42,107,.14); }
+# .chip i { font-style:normal; display:block; font-size:26px; margin-bottom:4px; }
+
+# .stage { display:grid; grid-template-columns: 300px 1fr; gap:26px; align-items:center;
+#    background:rgba(255,255,255,.65); border:1px solid #d6e5f7; border-radius:24px; padding:22px;
+#    box-shadow:0 10px 30px rgba(11,42,107,.08); margin-bottom:14px; }
+# .robot-svg { width:100%; max-width:280px; margin:auto; display:block; }
+# .eye { animation: blink 4s infinite; transform-box: fill-box; transform-origin:center; }
+# .float { animation: float 3.5s ease-in-out infinite; }
+# .wave { animation: wave 2.2s ease-in-out infinite; transform-box: fill-box; transform-origin:50% 85%; }
+# .pulse { animation: pulse 1.4s infinite; }
+# @keyframes blink { 0%,90%,100%{transform:scaleY(1)} 94%{transform:scaleY(.08)} }
+# @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
+# @keyframes wave { 0%,100%{transform:rotate(0)} 50%{transform:rotate(-14deg)} }
+# @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+
+# .bubble-bot { background:#e3efff; border:1px solid #c9ddf7; padding:16px 18px; border-radius:6px 20px 20px 20px;
+#    color:#0b2a6b; font-size:16px; line-height:1.5; margin-bottom:12px; animation:pop .5s ease; }
+# .ask { font-weight:700; color:#0b2a6b; margin:14px 0 8px; }
+# @keyframes pop { from{opacity:0;transform:translateY(8px) scale(.97)} to{opacity:1;transform:none} }
+
+# .main .stButton>button { background:#fff; color:#0b2a6b; border:1px solid #c9ddf7; border-radius:14px; font-weight:600;
+#    padding:.8rem 1rem; width:100%; justify-content:flex-start; box-shadow:0 4px 12px rgba(11,42,107,.07); transition:.2s; }
+# .main .stButton>button:hover { border-color:#1d4ed8; color:#1d4ed8; transform:translateY(-2px); box-shadow:0 10px 20px rgba(29,78,216,.18); }
+# .main .stButton>button[kind="primary"] { background:linear-gradient(120deg,#1d4ed8,#0ea5e9); color:#fff; border:0; justify-content:center; }
+
+# .trust { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; background:linear-gradient(120deg,#0b2a6b,#1d4ed8);
+#    color:#fff; border-radius:18px; padding:16px 20px; margin-top:16px; font-weight:600; }
+# .trust div { text-align:center; }
+
+# .chat-head { display:flex; align-items:center; gap:12px; background:#fff; border:1px solid #d6e5f7; border-radius:18px;
+#    padding:12px 16px; margin-bottom:12px; box-shadow:0 6px 18px rgba(11,42,107,.07); }
+# .av { width:44px; height:44px; flex:none; } .av svg{width:100%;height:100%}
+# .row { display:flex; gap:10px; margin:10px 0; align-items:flex-end; animation:pop .35s ease; }
+# .row.user { justify-content:flex-end; }
+# .msg { max-width:78%; padding:12px 16px; line-height:1.5; font-size:15px; box-shadow:0 2px 8px rgba(11,42,107,.08); word-wrap:break-word; }
+# .msg.bot { background:#fff; border:1px solid #dbe7f5; border-radius:18px 18px 18px 4px; color:#0b1f4d; }
+# .msg.user { background:#d7e9ff; border-radius:18px 18px 4px 18px; color:#0b1f4d; }
+# .msg time { display:block; font-size:10px; color:#6b7f99; text-align:right; margin-top:4px; }
+# .typing { display:inline-flex; gap:5px; padding:6px 2px; }
+# .typing span { width:9px; height:9px; border-radius:50%; background:#8aa4c8; animation:bounce 1.2s infinite; }
+# .typing span:nth-child(2){animation-delay:.18s} .typing span:nth-child(3){animation-delay:.36s}
+# @keyframes bounce { 0%,60%,100%{transform:translateY(0);opacity:.5} 30%{transform:translateY(-7px);opacity:1} }
+
+# .card { background:#fff; border:1px solid #dbe7f5; border-radius:16px; padding:18px; box-shadow:0 6px 16px rgba(11,42,107,.06); }
+# .footer { text-align:center; color:#64748b; font-size:12px; padding:22px 0 6px; }
+
+# .st-key-topbar, .st-key-mobilenav { display:none; }
+
+# @media (max-width: 900px) {
+#   [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stSidebarCollapseButton"] { display:none !important; }
+#   .st-key-topbar { display:block; background:linear-gradient(120deg,#0b2a6b,#1d4ed8); border-radius:16px; padding:8px 10px; margin-bottom:12px; }
+#   .st-key-topbar [data-testid="stHorizontalBlock"] { flex-direction:row !important; flex-wrap:nowrap !important; align-items:center; gap:8px; }
+#   .st-key-topbar [data-testid="stColumn"] { min-width:0 !important; }
+#   .st-key-topbar .stButton>button { background:rgba(255,255,255,.15) !important; color:#fff !important; border:0 !important;
+#      font-size:24px; width:48px; justify-content:center; padding:.2rem; box-shadow:none; }
+#   .st-key-topbar .brand { color:#fff; } .st-key-topbar .brand b{font-size:22px} .st-key-topbar .brand b span{color:#7dd3fc}
+#   .st-key-mobilenav { display:block; background:#0b2a6b; border-radius:16px; padding:8px; margin-bottom:12px; }
+#   .st-key-mobilenav .stButton>button { background:transparent; color:#fff; border:0; box-shadow:none; }
+#   .st-key-mobilenav .stButton>button:hover { background:rgba(255,255,255,.15); color:#fff; }
+#   .hero { display:none; }
+#   .chips { grid-template-columns:repeat(3,1fr); }
+#   .stage { grid-template-columns:1fr; text-align:center; padding:16px; }
+#   .robot-svg { max-width:190px; }
+#   .bubble-bot { text-align:left; }
+#   .msg { max-width:88%; }
+#   .block-container { padding-left:.8rem; padding-right:.8rem; }
+# }
+# @media (max-width: 560px) {
+#   .chips { grid-template-columns:repeat(2,1fr); }
+#   .trust { grid-template-columns:1fr; }
+# }
+# </style>
+# """
+# st.markdown(CSS, unsafe_allow_html=True)
+
+# import streamlit.components.v1 as components
+# components.html("<script>try{const d=window.parent.document;d.documentElement.setAttribute('translate','no');d.documentElement.classList.add('notranslate');d.documentElement.lang='fr';if(!d.querySelector('meta[name=google]')){const m=d.createElement('meta');m.name='google';m.content='notranslate';d.head.appendChild(m);}}catch(e){}</script>", height=0)
+
+
+# def afficher_html(contenu):
+#     st.markdown(textwrap.dedent(contenu).strip(), unsafe_allow_html=True)
+
+
+# def fmt(texte):
+#     t = html.escape(texte)
+#     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
+#     return t.replace("\n", "<br>")
+
+
+# # ============================================================
+# # SERVICES IA
+# # ============================================================
+# def verifier_ollama():
+#     """Vérifie Ollama (embeddings bge-m3 et modèle de secours)."""
+#     try:
+#         r = requests.get(OLLAMA_URL + "/api/tags", timeout=8)
+#         r.raise_for_status()
+#         noms = [m.get("name", "") for m in r.json().get("models", [])]
+#         ok = lambda modele: bool(modele) and any(n == modele or n.startswith(modele + ":") for n in noms)
+#         return True, ok(MODELE_CHAT), ok(MODELE_EMBED), ok(MODELE_WOLOF_OLLAMA), noms
+#     except Exception as e:
+#         return False, False, False, False, str(e)
+
+
+# def _avec_reessais(fonction, essais=3):
+#     """Réessaie quand Gemini est surchargé (503) ou limité (429)."""
+#     import time
+#     attente = 2
+#     derniere = None
+#     for _ in range(essais):
+#         try:
+#             return fonction()
+#         except Exception as e:
+#             derniere = e
+#             msg = repr(e)
+#             if not any(c in msg for c in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "overloaded")):
+#                 raise
+#             time.sleep(attente)
+#             attente *= 2
+#     raise derniere
+
+
+# def _essayer_modeles_gemini(appel):
+#     """Essaie le modèle principal (avec réessais), puis le modèle de secours."""
+#     modeles = [MODELE_GEMINI]
+#     if MODELE_GEMINI_SECOURS and MODELE_GEMINI_SECOURS != MODELE_GEMINI:
+#         modeles.append(MODELE_GEMINI_SECOURS)
+#     derniere = None
+#     for modele in modeles:
+#         try:
+#             return _avec_reessais(lambda: appel(modele))
+#         except Exception as e:
+#             derniere = e
+#     raise derniere
+
+
+# def _appel_gemini(systeme, prompt):
+#     from google import genai
+#     from google.genai import types
+#     client = genai.Client(api_key=GEMINI_API_KEY)
+
+#     def appel(modele):
+#         r = client.models.generate_content(
+#             model=modele,
+#             contents=prompt,
+#             config=types.GenerateContentConfig(system_instruction=systeme),
+#         )
+#         return (r.text or "").strip()
+
+#     return _essayer_modeles_gemini(appel)
+
+
+# def _appel_ollama(llm, systeme, prompt):
+#     from langchain_core.messages import SystemMessage, HumanMessage
+#     r = llm.invoke([SystemMessage(content=systeme), HumanMessage(content=prompt)])
+#     return str(getattr(r, "content", r)).strip()
+
+
+# def generer_reponse_texte(question, contexte, historique, langue):
+#     """Réponse en français, anglais ou wolof."""
+#     consignes_langue = {
+#         "Français": "Réponds exclusivement en français.",
+#         "English": "Answer exclusively in English.",
+#         "Wolof": (
+#             "Réponds en wolof (alphabet latin, orthographe du Sénégal), avec des phrases simples et courtes. "
+#             "Ta maîtrise du wolof peut être imparfaite : termine par une phrase très courte en français "
+#             "qui résume l'essentiel."
+#         ),
+#     }
+#     systeme = f"""
+# Tu es HospitalAI, assistant numérique d'information de {NOM_HOPITAL}.
+# {consignes_langue.get(langue, consignes_langue["Français"])}
+
+# RÈGLES DE SÉCURITÉ :
+# - Pour les informations propres à l'hôpital, utilise uniquement les extraits documentaires fournis.
+# - Ne fabrique jamais d'horaires, de tarifs, de coordonnées ou de procédures.
+# - Si les documents ne contiennent pas la réponse, dis-le clairement.
+# - Ne pose jamais de diagnostic médical.
+# - Ne prescris aucun médicament et ne recommande aucun traitement.
+# - Rappelle que tu ne remplaces pas un professionnel de santé.
+# - En cas de symptômes graves ou d'urgence, recommande de contacter immédiatement les services d'urgence ou de se rendre à l'hôpital.
+# - Sois clair, professionnel, concis et bienveillant.
+# - Ne révèle pas de raisonnement interne.
+
+# EXTRAITS DOCUMENTAIRES :
+# {contexte if contexte else "Aucun document pertinent n'a été retrouvé."}
+# """
+#     historique_texte = "\n".join(
+#         f"{'Patient' if e.get('role') == 'user' else 'HospitalAI'} : {e.get('content', '')}"
+#         for e in historique[-6:]
+#     )
+#     prompt = (
+#         f"HISTORIQUE RÉCENT :\n{historique_texte if historique_texte else 'Début de la conversation.'}\n\n"
+#         f"QUESTION DU PATIENT :\n{question}\n"
+#     )
+
+#     # Wolof : modèle wolof sur Ollama si disponible, sinon Gemini.
+#     if langue == "Wolof" and S.get("WOLOF_LLM") is not None:
+#         try:
+#             texte = _appel_ollama(S["WOLOF_LLM"], systeme, prompt)
+#             texte = re.sub(r"<think>.*?</think>", "", texte, flags=re.DOTALL | re.IGNORECASE).strip()
+#             if texte:
+#                 return texte
+#         except Exception:
+#             pass
+
+#     if GEMINI_API_KEY:
+#         try:
+#             texte = _appel_gemini(systeme, prompt)
+#             if texte:
+#                 return texte
+#         except Exception:
+#             if S.get("GEMMA_LLM") is None:
+#                 raise
+
+#     if S.get("GEMMA_LLM") is not None:
+#         texte = _appel_ollama(S["GEMMA_LLM"], systeme, prompt)
+#         if texte:
+#             return texte
+
+#     raise RuntimeError("Aucun modèle de génération disponible (GEMINI_API_KEY absente ou invalide).")
+
+
+# def transcrire_audio(audio_bytes, mime_type, langue):
+#     """Voix -> texte avec Gemini (réessais + modèle de secours)."""
+#     if not GEMINI_API_KEY:
+#         raise RuntimeError("GEMINI_API_KEY est absente : la transcription vocale est impossible.")
+#     from google import genai
+#     from google.genai import types
+#     nom_langue = {"Français": "français", "English": "English", "Wolof": "wolof"}.get(langue, "français")
+#     client = genai.Client(api_key=GEMINI_API_KEY)
+#     contenu = [
+#         "Transcris fidèlement cet enregistrement audio. Langue parlée : " + nom_langue + ". "
+#         "Réponds uniquement avec la transcription, sans commentaire ni guillemets. "
+#         "S'il n'y a aucune parole audible, réponds par une chaîne vide.",
+#         types.Part.from_bytes(data=audio_bytes, mime_type=mime_type or "audio/wav"),
+#     ]
+
+#     def appel(modele):
+#         r = client.models.generate_content(model=modele, contents=contenu)
+#         return (r.text or "").strip()
+
+#     return _essayer_modeles_gemini(appel)
+
+
+# @st.cache_resource(show_spinner="Connexion aux services HospitalAI...")
+# def initialiser_services():
+#     """Initialise Ollama (embeddings), Qdrant et le graphe LangGraph."""
+#     S = {
+#         "AGENT": None, "VECTORSTORE": None, "GEMMA_LLM": None, "WOLOF_LLM": None,
+#         "OLLAMA_OK": False, "GEMMA_OK": False, "BGE_OK": False, "WOLOF_OK": False,
+#         "GEMINI_OK": bool(GEMINI_API_KEY),
+#         "QDRANT_OK": False, "AGENT_OK": False, "POINTS": 0,
+#         "OLLAMA_ERREUR": None, "QDRANT_ERREUR": None, "AGENT_ERREUR": None,
+#     }
+
+#     # 1. Ollama
+#     try:
+#         o, g, b, w, modeles = verifier_ollama()
+#         S.update(OLLAMA_OK=o, GEMMA_OK=g, BGE_OK=b, WOLOF_OK=w)
+#         if not o:
+#             raise RuntimeError("Serveur Ollama injoignable (" + OLLAMA_URL + ") : " + str(modeles))
+#         from langchain_ollama import ChatOllama
+#         if g:
+#             S["GEMMA_LLM"] = ChatOllama(model=MODELE_CHAT, base_url=OLLAMA_URL, temperature=0)
+#         if w:
+#             S["WOLOF_LLM"] = ChatOllama(model=MODELE_WOLOF_OLLAMA, base_url=OLLAMA_URL, temperature=0.3)
+#         if not b:
+#             raise RuntimeError(f"Modèle d'embeddings {MODELE_EMBED} absent. Modèles : {modeles}")
+#     except Exception as e:
+#         S["OLLAMA_ERREUR"] = str(e)
+
+#     # 2. Qdrant
+#     try:
+#         if not S["BGE_OK"]:
+#             raise RuntimeError("Embeddings indisponibles (Ollama / bge-m3).")
+#         if not QDRANT_URL or not QDRANT_API_KEY:
+#             raise RuntimeError("QDRANT_URL ou QDRANT_API_KEY manquant dans les secrets.")
+#         from qdrant_client import QdrantClient
+#         from langchain_ollama import OllamaEmbeddings
+#         from langchain_qdrant import QdrantVectorStore
+
+#         client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=30, check_compatibility=False)
+#         collections = [c.name for c in client.get_collections().collections]
+#         if COLLECTION not in collections:
+#             raise RuntimeError(f"La collection {COLLECTION} n'existe pas. Collections : {collections}")
+#         S["POINTS"] = client.get_collection(COLLECTION).points_count or 0
+#         embeddings = OllamaEmbeddings(model=MODELE_EMBED, base_url=OLLAMA_URL)
+#         S["VECTORSTORE"] = QdrantVectorStore.from_existing_collection(
+#             embedding=embeddings, collection_name=COLLECTION, url=QDRANT_URL, api_key=QDRANT_API_KEY
+#         )
+#         S["QDRANT_OK"] = True
+#     except Exception as e:
+#         S["QDRANT_ERREUR"] = str(e)
+
+#     # 3. LangGraph : récupération -> génération
+#     try:
+#         if not S["QDRANT_OK"]:
+#             raise RuntimeError("Qdrant n'est pas disponible.")
+#         from typing import TypedDict
+#         from langgraph.graph import StateGraph, START, END
+
+#         class EtatHospitalAI(TypedDict):
+#             question: str
+#             langue: str
+#             historique: list
+#             contexte: str
+#             reponse: str
+
+#         def recuperer_documents(etat):
+#             docs = S["VECTORSTORE"].similarity_search(etat["question"], k=K)
+#             contexte = "\n\n".join(f"DOCUMENT {i}\n{d.page_content}" for i, d in enumerate(docs, 1))
+#             return {"contexte": contexte}
+
+#         def generer_reponse(etat):
+#             rep = generer_reponse_texte(etat["question"], etat["contexte"], etat["historique"], etat["langue"])
+#             return {"reponse": rep}
+
+#         g = StateGraph(EtatHospitalAI)
+#         g.add_node("recuperer_documents", recuperer_documents)
+#         g.add_node("generer_reponse", generer_reponse)
+#         g.add_edge(START, "recuperer_documents")
+#         g.add_edge("recuperer_documents", "generer_reponse")
+#         g.add_edge("generer_reponse", END)
+#         S["AGENT"] = g.compile()
+#         S["AGENT_OK"] = True
+#     except Exception as e:
+#         S["AGENT_ERREUR"] = repr(e)
+
+#     return S
+
+
+# def enregistrer_demande(nom, telephone, motif):
+#     d = {"date": datetime.now().isoformat(), "nom": nom, "telephone": telephone, "motif": motif}
+#     chemin = os.path.join(os.path.dirname(os.path.abspath(__file__)), "demandes_rappel.jsonl")
+#     with open(chemin, "a", encoding="utf-8") as f:
+#         f.write(json.dumps(d, ensure_ascii=False) + "\n")
+
+
+# S = initialiser_services()
+# EN_LIGNE = S["BGE_OK"] and S["QDRANT_OK"] and S["AGENT_OK"]
+# if not EN_LIGNE:
+#     # Ne pas garder une panne en cache : la prochaine interaction réessaiera.
+#     initialiser_services.clear()
+
+# # ============================================================
+# # ÉTAT ET NAVIGATION
+# # ============================================================
+# PAGES = [("Accueil", "🏠"), ("Assistant IA", "🤖"), ("Mes rendez-vous", "📅"), ("Services", "🩻"),
+#          ("FAQ", "❓"), ("Diagnostic", "🔧"), ("À propos", "ℹ️"), ("Contact", "✉️")]
+
+# for cle, val in [("page", "Accueil"), ("historique", []), ("thread_id", str(uuid.uuid4())),
+#                  ("menu_open", False), ("pending", None), ("a_repondre", None),
+#                  ("audio_n", 0), ("erreur_chat", None)]:
+#     if cle not in st.session_state:
+#         st.session_state[cle] = val
+
+
+# def aller(page):
+#     st.session_state.page = page
+#     st.session_state.menu_open = False
+
+
+# with st.sidebar:
+#     afficher_html(f'<div class="brand" style="padding:8px 4px 14px">{HEART_SVG}<div><b>Hospital<span>AI</span></b><small>{NOM_HOPITAL}</small></div></div>')
+#     for nom, ic in PAGES:
+#         st.button(f"{ic}  {nom}", key=f"menu_{nom}", use_container_width=True,
+#                   type="primary" if st.session_state.page == nom else "secondary", on_click=aller, args=(nom,))
+#     st.divider()
+#     (st.success if EN_LIGNE else st.error)("Moteur IA disponible" if EN_LIGNE else "Moteur IA indisponible")
+#     st.caption("Ensemble pour une meilleure santé")
+
+
+# def barre_mobile():
+#     with st.container(key="topbar"):
+#         c1, c2 = st.columns([1, 5])
+#         with c1:
+#             if st.button("☰", key="burger"):
+#                 st.session_state.menu_open = not st.session_state.menu_open
+#                 st.rerun()
+#         with c2:
+#             afficher_html(f'<div class="brand">{HEART_SVG}<div><b>Hospital<span>AI</span></b></div></div>')
+#     if st.session_state.menu_open:
+#         with st.container(key="mobilenav"):
+#             for nom, ic in PAGES:
+#                 st.button(f"{ic}  {nom}", key=f"mob_{nom}", use_container_width=True, on_click=aller, args=(nom,))
+
+
+# def entete():
+#     barre_mobile()
+#     statut = ('<span class="badge-on"><span class="dot-on"></span>En ligne</span>' if EN_LIGNE
+#               else '<span class="badge-off">● Indisponible</span>')
+#     afficher_html(f"""
+#     <div class="hero">
+#       <div class="brand">{HEART_SVG}<div><b>Hospital<span>AI</span></b><small>Votre assistant intelligent à l'hôpital · {NOM_HOPITAL}</small></div></div>
+#       <div>{statut}</div>
+#     </div>""")
+
+
+# def poser(question):
+#     st.session_state.pending = question
+#     aller("Assistant IA")
+
+
+# # ============================================================
+# # ACCUEIL
+# # ============================================================
+# def page_accueil():
+#     entete()
+#     afficher_html("""
+#     <div class="chips">
+#       <div class="chip"><i>🕐</i>Informations<br>24h/24 – 7j/7</div>
+#       <div class="chip"><i>📅</i>Prise de<br>rendez-vous</div>
+#       <div class="chip"><i>📍</i>Orientation<br>des services</div>
+#       <div class="chip"><i>🎙️</i>Questions<br>par la voix</div>
+#       <div class="chip"><i>🌍</i>Assistant<br>multilingue</div>
+#     </div>""")
+#     afficher_html(f"""
+#     <div class="stage">
+#       <div>{ROBOT_SVG}</div>
+#       <div>
+#         <div class="bubble-bot">Bonjour ! 👋<br>Je suis HospitalAI, votre assistant intelligent de l'{NOM_HOPITAL}.<br>
+#         Je suis là pour vous informer, vous orienter et répondre à vos questions sur nos services.</div>
+#         <div class="ask">Que souhaitez-vous faire aujourd'hui ?</div>
+#       </div>
+#     </div>""")
+#     actions = [("🏢  Informations sur l'hôpital", "Présente-moi l'hôpital et ses informations générales."),
+#                ("🕐  Horaires et contacts", "Quels sont les horaires et les contacts de l'hôpital ?"),
+#                ("📅  Prendre un rendez-vous", None),
+#                ("🩻  Services disponibles", "Quels sont les services disponibles dans l'hôpital ?"),
+#                ("❓  Questions fréquentes", "Quelles sont les questions fréquentes des patients ?"),
+#                ("💬  Autre question", "Bonjour, j'ai une autre question.")]
+#     c1, c2 = st.columns(2)
+#     for i, (lib, q) in enumerate(actions):
+#         with (c1 if i % 2 == 0 else c2):
+#             if q is None:
+#                 st.button(lib, key=f"act{i}", on_click=aller, args=("Mes rendez-vous",))
+#             else:
+#                 st.button(lib, key=f"act{i}", on_click=poser, args=(q,))
+#     st.button("🤖  Ouvrir l'assistant IA", key="open_chat", type="primary", use_container_width=True,
+#               on_click=aller, args=("Assistant IA",))
+#     afficher_html("""
+#     <div class="trust"><div>🛡️ Accès facile et sécurisé</div><div>⚡ Réponses rapides et fiables</div><div>🤝 Un service pour tous</div></div>""")
+
+
+# # ============================================================
+# # ASSISTANT IA (texte + vocal)
+# # ============================================================
+# def bulle(role, contenu, heure=""):
+#     h = f"<time>{heure}</time>" if heure else ""
+#     if role == "user":
+#         return f'<div class="row user"><div class="msg user">{fmt(contenu)}{h}</div></div>'
+#     return f'<div class="row"><div class="av">{MINI_SVG}</div><div class="msg bot">{fmt(contenu)}{h}</div></div>'
+
+
+# DOTS = f'<div class="row"><div class="av">{MINI_SVG}</div><div class="msg bot"><div class="typing"><span></span><span></span><span></span></div></div></div>'
+
+
+# def envoyer_transcription():
+#     """Callback du bouton d'envoi : s'exécute avant le rechargement de la page."""
+#     texte = str(st.session_state.get("texte_audio", "")).strip()
+#     if texte:
+#         st.session_state.pending = texte
+#     st.session_state["texte_audio"] = ""
+#     st.session_state["audio_pret"] = False
+#     st.session_state.audio_n += 1  # remet l'enregistreur à zéro
+
+
+# def page_assistant():
+#     barre_mobile()
+#     statut = "● En ligne" if EN_LIGNE else "● Indisponible"
+#     afficher_html(f"""
+#     <div class="chat-head"><div class="av">{MINI_SVG}</div>
+#       <div><b style="font-size:17px">HospitalAI</b><br><small style="color:{'#16a34a' if EN_LIGNE else '#dc2626'};font-weight:600">{statut}</small></div></div>""")
+#     if not EN_LIGNE:
+#         st.error("L'agent IA n'est pas disponible. Consultez la page Diagnostic.")
+#         return
+
+#     if not st.session_state.historique:
+#         afficher_html(bulle("bot", "Bonjour ! 👋\nJe suis HospitalAI, votre assistant de l'" + NOM_HOPITAL + ".\nComment puis-je vous aider ?"))
+#     for el in st.session_state.historique:
+#         afficher_html(bulle(el["role"], el["content"], el.get("heure", "")))
+
+#     if st.session_state.a_repondre:
+#         afficher_html(DOTS)
+
+#     langues = ["Français", "Wolof", "English"]
+#     if "langue_chat" not in st.session_state:
+#         st.session_state.langue_chat = "Français"
+#     st.selectbox("🌍 Langue de conversation", langues, key="langue_chat",
+#                  help="La langue choisie sert à la réponse et à la reconnaissance vocale.")
+#     if st.session_state.langue_chat == "Wolof" and S.get("WOLOF_LLM") is not None:
+#         modele_affiche = MODELE_WOLOF_OLLAMA
+#     else:
+#         modele_affiche = MODELE_GEMINI
+#     st.caption(f"Modèle actif : **{modele_affiche}**")
+#     if st.session_state.langue_chat == "Wolof":
+#         st.caption("⚠️ Le wolof est moins fiable que le français : vérifiez toujours les informations importantes auprès du personnel.")
+
+#     # ---------------- VOCAL ----------------
+#     with st.expander("🎙️ Poser ma question par la voix", expanded=False):
+#         if not GEMINI_API_KEY:
+#             st.warning("Le vocal nécessite la clé GEMINI_API_KEY dans les secrets.")
+#         st.caption("Choisissez d'abord la langue ci-dessus, enregistrez votre message, puis cliquez sur « Transcrire ». "
+#                    "Vous pourrez relire et corriger le texte avant de l'envoyer.")
+#         audio = st.audio_input("Enregistrer votre message", key=f"audio_{st.session_state.audio_n}")
+
+#         if st.button("📝 Transcrire le message vocal", key="btn_transcrire",
+#                      use_container_width=True, disabled=(audio is None or not GEMINI_API_KEY)):
+#             try:
+#                 with st.spinner("Transcription en cours..."):
+#                     texte = transcrire_audio(audio.getvalue(), getattr(audio, "type", None) or "audio/wav",
+#                                              st.session_state.langue_chat)
+#                 if texte:
+#                     st.session_state["texte_audio"] = texte
+#                     st.session_state["audio_pret"] = True
+#                 else:
+#                     st.warning("Aucune parole détectée. Réessayez dans un endroit calme.")
+#             except Exception as e:
+#                 st.error("La transcription a échoué. Réessayez dans un instant ou écrivez votre question dans le champ de texte.")
+#                 st.session_state.erreur_chat = "Transcription : " + repr(e)
+
+#         if st.session_state.get("audio_pret"):
+#             st.text_area("Texte reconnu (modifiable avant envoi)", key="texte_audio", height=110)
+#             st.button("📨 Envoyer à HospitalAI", key="btn_envoyer_audio", type="primary",
+#                       use_container_width=True, on_click=envoyer_transcription)
+
+#     # ---------------- TEXTE ----------------
+#     question = st.chat_input("Posez votre question ici...")
+#     if not question and st.session_state.pending:
+#         question, st.session_state.pending = st.session_state.pending, None
+
+#     if question and question.strip():
+#         st.session_state.historique.append(
+#             {"role": "user", "content": question.strip(), "heure": datetime.now().strftime("%H:%M")})
+#         st.session_state.a_repondre = question.strip()
+#         st.rerun()
+
+#     if st.session_state.a_repondre:
+#         q = st.session_state.a_repondre
+#         try:
+#             res = S["AGENT"].invoke({
+#                 "question": q,
+#                 "langue": st.session_state.langue_chat,
+#                 "historique": st.session_state.historique[:-1],
+#                 "contexte": "",
+#                 "reponse": "",
+#             })
+#             reponse = res.get("reponse") or "Je n'ai pas réussi à produire une réponse."
+#         except Exception as e:
+#             reponse = "Désolé, une erreur est survenue pendant la génération de la réponse."
+#             st.session_state.erreur_chat = repr(e)
+#         st.session_state.historique.append(
+#             {"role": "assistant", "content": reponse, "heure": datetime.now().strftime("%H:%M")})
+#         st.session_state.a_repondre = None
+#         st.rerun()
+
+#     if st.session_state.historique:
+#         if st.button("🗑️ Effacer la conversation"):
+#             st.session_state.historique = []
+#             st.session_state.thread_id = str(uuid.uuid4())
+#             st.rerun()
+
+
+# # ============================================================
+# # AUTRES PAGES
+# # ============================================================
+# def page_rendezvous():
+#     entete()
+#     st.subheader("📅 Demande de rappel / rendez-vous")
+#     st.info("Ce formulaire enregistre une demande localement. Il ne confirme pas un rendez-vous et n'envoie pas automatiquement une notification au personnel.")
+#     with st.form("form_rdv"):
+#         nom = st.text_input("Nom et prénom")
+#         tel = st.text_input("Téléphone")
+#         motif = st.text_area("Motif de la demande")
+#         ok = st.form_submit_button("Enregistrer ma demande", use_container_width=True)
+#     if ok:
+#         if not nom.strip() or not tel.strip() or not motif.strip():
+#             st.warning("Veuillez renseigner tous les champs.")
+#         else:
+#             try:
+#                 enregistrer_demande(nom, tel, motif)
+#                 st.success("Votre demande a été enregistrée. Elle devra être consultée par le personnel.")
+#             except Exception:
+#                 st.error("Impossible d'enregistrer la demande pour le moment.")
+
+
+# def page_services():
+#     entete()
+#     st.subheader("🩻 Services hospitaliers")
+#     st.write("Retrouvez les services décrits dans la documentation de l'établissement.")
+#     st.button("Interroger l'assistant sur les services", on_click=poser,
+#               args=("Quels sont les services disponibles dans l'hôpital ?",))
+
+
+# def page_faq():
+#     entete()
+#     st.subheader("❓ Questions fréquentes")
+#     for q in ["Quels sont les services de l'hôpital ?", "Comment préparer une demande de rendez-vous ?",
+#               "Comment contacter l'hôpital ?", "Quels documents dois-je apporter lors d'une consultation ?"]:
+#         with st.expander(q):
+#             st.write("Pour une réponse adaptée aux informations disponibles, utilisez l'assistant HospitalAI.")
+#             st.button("Demander à l'assistant", key="faq_" + q, on_click=poser, args=(q,))
+
+
+# def page_diagnostic():
+#     entete()
+#     st.subheader("🔧 Diagnostic technique")
+
+#     def ligne(nom, ok, detail=""):
+#         (st.success if ok else st.error)(f"{'✅' if ok else '❌'} {nom} — {'opérationnel' if ok else 'indisponible'}")
+#         if detail:
+#             st.caption(str(detail))
+
+#     ligne("Serveur Ollama", S["OLLAMA_OK"], S["OLLAMA_ERREUR"] or OLLAMA_URL)
+#     ligne("Clé Gemini (chat + vocal)", S["GEMINI_OK"], "Principal : " + MODELE_GEMINI + " | Secours : " + (MODELE_GEMINI_SECOURS or "aucun"))
+#     ligne("Modèle Gemma (secours)", S["GEMMA_OK"], MODELE_CHAT)
+#     ligne("Modèle BGE-M3", S["BGE_OK"], MODELE_EMBED)
+#     if MODELE_WOLOF_OLLAMA:
+#         ligne("Modèle wolof (Ollama)", S["WOLOF_OK"], MODELE_WOLOF_OLLAMA)
+#     else:
+#         st.info("Wolof : pas de modèle dédié configuré, Gemini est utilisé (qualité limitée).")
+#     ligne("Connexion Qdrant", S["QDRANT_OK"], S["QDRANT_ERREUR"])
+#     ligne("Graphe LangGraph", S["AGENT_OK"], S["AGENT_ERREUR"])
+#     st.divider()
+#     st.write("Collection :", COLLECTION)
+#     st.write("Nombre de vecteurs :", S["POINTS"])
+#     st.write("Modèle d'embedding :", MODELE_EMBED)
+#     if st.session_state.get("erreur_chat"):
+#         st.warning("Dernière erreur de l'assistant :")
+#         st.code(st.session_state.erreur_chat)
+#     q = st.text_input("Question de test", value="Quels services sont disponibles dans l'hôpital ?")
+#     if st.button("Tester Qdrant", use_container_width=True):
+#         if not S["QDRANT_OK"]:
+#             st.error("Qdrant n'est pas connecté.")
+#         else:
+#             try:
+#                 docs = S["VECTORSTORE"].similarity_search(q, k=K)
+#                 st.success(f"{len(docs)} document(s) retrouvé(s).")
+#                 for i, d in enumerate(docs, 1):
+#                     with st.expander(f"Document {i}"):
+#                         st.write(d.page_content[:2500])
+#                         st.json(d.metadata)
+#             except Exception as e:
+#                 st.error("Échec de la recherche vectorielle.")
+#                 st.code(repr(e))
+#     if st.button("🔄 Réinitialiser les services"):
+#         st.cache_resource.clear()
+#         st.rerun()
+
+
+# def page_apropos():
+#     entete()
+#     st.subheader("ℹ️ À propos de HospitalAI")
+#     st.write("HospitalAI est un prototype d'assistant numérique destiné à faciliter l'accès aux informations hospitalières.")
+#     st.markdown("- **Streamlit** : interface utilisateur\n- **Gemini** : réponses (français, anglais, wolof) et transcription vocale\n- **Gemma 4 (Ollama)** : modèle de secours\n- **BGE-M3** : embeddings multilingues\n- **Qdrant** : base vectorielle\n- **LangGraph** : orchestration RAG")
+#     st.warning("Prototype d'information : pas de diagnostic médical, ne remplace pas l'avis d'un professionnel de santé.")
+
+
+# def page_contact():
+#     entete()
+#     st.subheader("✉️ Contact")
+#     st.write(NOM_HOPITAL)
+#     st.info("Les coordonnées officielles doivent être renseignées et vérifiées par l'établissement avant la mise en production.")
+
+
+# PAGES_FONCTIONS = {"Accueil": page_accueil, "Assistant IA": page_assistant, "Mes rendez-vous": page_rendezvous,
+#                    "Services": page_services, "FAQ": page_faq, "Diagnostic": page_diagnostic,
+#                    "À propos": page_apropos, "Contact": page_contact}
+# PAGES_FONCTIONS.get(st.session_state.page, page_accueil)()
+
+# afficher_html("""<div class="footer">HospitalAI — Prototype d'assistance numérique hospitalière<br>
+# Les réponses générées doivent être vérifiées par le personnel compétent.</div>""")
+# Fin vocal
+import os, re, html, time, uuid
 from datetime import datetime
 import streamlit as st
+import streamlit.components.v1 as components
 import requests
 
-# ------------------------------------------------------------
-# SECRETS STREAMLIT CLOUD -> VARIABLES D'ENVIRONNEMENT
-# ------------------------------------------------------------
-for _key in (
-    "OLLAMA_BASE_URL", "QDRANT_URL", "QDRANT_API_KEY", "GEMINI_API_KEY",
-    "MODELE_CHAT", "MODELE_GEMINI", "MODELE_EMBED", "COLLECTION",
-    "MODELE_WOLOF_OLLAMA", "MODELE_GEMINI_SECOURS",
-):
+# ----------------------------- CONFIGURATION -----------------------------
+st.set_page_config(page_title="RadiologyAI | Assistant de radiologie", page_icon="🩻", layout="wide", initial_sidebar_state="expanded")
+for key in ("OLLAMA_BASE_URL", "QDRANT_URL", "QDRANT_API_KEY", "GEMINI_API_KEY", "MODELE_CHAT", "MODELE_GEMINI", "MODELE_EMBED", "COLLECTION", "MODELE_WOLOF_OLLAMA", "MODELE_GEMINI_SECOURS"):
     try:
-        _value = st.secrets.get(_key)
-        if _value is not None and str(_value).strip():
-            os.environ[_key] = str(_value).strip()
-    except Exception:
-        pass
+        value = st.secrets.get(key)
+        if value is not None and str(value).strip(): os.environ[key] = str(value).strip()
+    except Exception: pass
 
-st.set_page_config(page_title="HospitalAI | Hôpital Régional de Thiès", page_icon="🏥",
-                   layout="wide", initial_sidebar_state="expanded")
+HOSPITAL = os.getenv("NOM_HOPITAL", "Hôpital Régional de Thiès")
+OLLAMA_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+QDRANT_URL = os.getenv("QDRANT_URL", "").strip(); QDRANT_KEY = os.getenv("QDRANT_API_KEY", "").strip()
+GEMINI_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+MODEL_GEMINI = os.getenv("MODELE_GEMINI", "gemini-3.8-flash")
+MODEL_GEMINI_BACKUP = os.getenv("MODELE_GEMINI_SECOURS", "gemini-3.5-flash")
+MODEL_EMBED = os.getenv("MODELE_EMBED", "bge-m3")
+MODEL_CHAT = os.getenv("MODELE_CHAT", "gemma4:e4b")
+MODEL_WOLOF = os.getenv("MODELE_WOLOF_OLLAMA", "").strip()
+COLLECTION = os.getenv("COLLECTION", "radiologiehospital")
+TOP_K = int(os.getenv("TOP_K", "4"))
 
-NOM_HOPITAL = "Hôpital Régional de Thiès"
-OLLAMA_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").strip().rstrip("/")
-
-MODELE_CHAT = os.environ.get("MODELE_CHAT", "gemma4:e4b")            # secours
-MODELE_GEMINI = os.environ.get("MODELE_GEMINI", "gemini-3.8-flash")  # chat + vocal
-MODELE_EMBED = os.environ.get("MODELE_EMBED", "bge-m3")
-# Optionnel : un modèle wolof servi par votre Ollama (ex. une version GGUF).
-MODELE_WOLOF_OLLAMA = os.environ.get("MODELE_WOLOF_OLLAMA", "").strip()
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-# Modèle Gemini de secours (chat + vocal) si le principal est surchargé (503) ou indisponible.
-MODELE_GEMINI_SECOURS = os.environ.get("MODELE_GEMINI_SECOURS", "gemini-3.5-flash").strip()
-
-COLLECTION = os.environ.get("COLLECTION", "radiologiehospital")
-K = 4
-QDRANT_URL = os.environ.get("QDRANT_URL", "").strip()
-QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY", "").strip()
-
-# ============================================================
-# SVG
-# ============================================================
-ROBOT_SVG = """
-<svg viewBox="0 0 240 300" xmlns="http://www.w3.org/2000/svg" class="robot-svg">
- <defs>
-  <linearGradient id="gh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfe2f7"/></linearGradient>
-  <linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dbe9f8"/></linearGradient>
-  <linearGradient id="gv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#0b1f4d"/></linearGradient>
- </defs>
- <ellipse cx="120" cy="290" rx="70" ry="8" fill="#0b1f4d" opacity=".15"/>
- <g class="float">
-  <line x1="120" y1="18" x2="120" y2="40" stroke="#1d4ed8" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="120" cy="14" r="8" fill="#22c55e" class="pulse"/>
-  <rect x="34" y="78" width="16" height="44" rx="8" fill="#1d4ed8"/>
-  <rect x="190" y="78" width="16" height="44" rx="8" fill="#1d4ed8"/>
-  <path d="M42 80 Q120 -5 198 80" fill="none" stroke="#1d4ed8" stroke-width="6"/>
-  <rect x="46" y="40" width="148" height="110" rx="48" fill="url(#gh)" stroke="#b6cdea" stroke-width="2"/>
-  <rect x="62" y="58" width="116" height="74" rx="34" fill="url(#gv)"/>
-  <ellipse class="eye" cx="96" cy="92" rx="13" ry="15" fill="#38bdf8"/>
-  <ellipse class="eye" cx="144" cy="92" rx="13" ry="15" fill="#38bdf8"/>
-  <circle cx="100" cy="86" r="4" fill="#fff"/><circle cx="148" cy="86" r="4" fill="#fff"/>
-  <path d="M104 116 Q120 128 136 116" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
-  <circle cx="72" cy="112" r="6" fill="#f9a8d4" opacity=".55"/><circle cx="168" cy="112" r="6" fill="#f9a8d4" opacity=".55"/>
-  <path d="M64 168 Q120 150 176 168 L186 270 Q120 285 54 270 Z" fill="url(#gb)" stroke="#b6cdea" stroke-width="2"/>
-  <path d="M104 160 L120 200 L136 160" fill="#1d4ed8"/>
-  <rect x="140" y="222" width="26" height="22" rx="4" fill="#fff" stroke="#b6cdea"/>
-  <path d="M146 233 h14 M153 226 v14" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/>
-  <path d="M84 160 C70 210 92 240 112 232 C130 226 134 206 124 192" fill="none" stroke="#334155" stroke-width="5" stroke-linecap="round"/>
-  <path d="M156 160 C170 200 150 228 130 224" fill="none" stroke="#334155" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="118" cy="236" r="13" fill="#94a3b8" stroke="#334155" stroke-width="4"/>
-  <circle cx="118" cy="236" r="5" fill="#e2e8f0"/>
-  <rect x="30" y="178" width="28" height="70" rx="14" fill="url(#gb)" stroke="#b6cdea" stroke-width="2"/>
-  <g class="wave"><rect x="182" y="170" width="28" height="64" rx="14" fill="url(#gb)" stroke="#b6cdea" stroke-width="2"/>
-  <circle cx="196" cy="168" r="13" fill="#e8f1fb" stroke="#b6cdea" stroke-width="2"/></g>
- </g>
-</svg>
-"""
-
-MINI_SVG = """
-<svg viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg">
- <circle cx="30" cy="30" r="30" fill="#dbeafe"/>
- <rect x="10" y="12" width="40" height="34" rx="14" fill="#fff" stroke="#1d4ed8" stroke-width="2"/>
- <rect x="15" y="18" width="30" height="21" rx="9" fill="#0b1f4d"/>
- <ellipse class="eye" cx="24" cy="28" rx="3.5" ry="4.5" fill="#38bdf8"/>
- <ellipse class="eye" cx="36" cy="28" rx="3.5" ry="4.5" fill="#38bdf8"/>
- <path d="M26 34 Q30 37 34 34" stroke="#38bdf8" stroke-width="1.8" fill="none" stroke-linecap="round"/>
- <path d="M14 50 Q30 42 46 50" stroke="#475569" stroke-width="2.5" fill="none"/>
-</svg>
-"""
-
-HEART_SVG = """
-<svg viewBox="0 0 48 48" width="46" height="46" xmlns="http://www.w3.org/2000/svg">
- <path d="M24 42S6 31 6 18c0-6 4.5-10 10-10 4 0 6.500 2 8 4.500C25.500 10 28 8 32 8c5.500 0 10 4 10 10 0 13-18 24-18 24z" fill="#fff" stroke="#1d4ed8" stroke-width="3"/>
- <polyline points="9,24 18,24 21,17 26,31 29,24 39,24" fill="none" stroke="#1d4ed8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-"""
-
-CSS = """
+# ----------------------------- PREMIUM THEME -----------------------------
+CSS = r"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
-#MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] { display:none !important; }
-header[data-testid="stHeader"] { background: transparent; }
-.stApp { background: linear-gradient(160deg,#eaf2ff 0%,#f6faff 45%,#e6f0fb 100%); color:#0b1f4d; }
-.block-container { padding-top: 1.2rem; padding-bottom: 5rem; max-width: 1180px; }
-[data-testid="stSidebar"] { background: linear-gradient(180deg,#0b2a6b,#0a2058 60%,#071a45); }
-[data-testid="stSidebar"] * { color:#fff !important; }
-[data-testid="stSidebar"] .stButton>button { background:transparent; border:0; text-align:left; justify-content:flex-start;
-   box-shadow:none; border-radius:10px; padding:.65rem .9rem; font-weight:600; }
-[data-testid="stSidebar"] .stButton>button:hover { background:rgba(255,255,255,.14); }
-[data-testid="stSidebar"] .stButton>button[kind="primary"] { background:#1d4ed8; }
-
-.brand { display:flex; align-items:center; gap:12px; }
-.brand b { font-size:26px; font-weight:800; letter-spacing:-.5px; }
-.brand b span { color:#38bdf8; }
-.brand small { display:block; font-size:12px; opacity:.85; font-weight:500; }
-
-.hero { background: linear-gradient(120deg,#0b2a6b,#1d4ed8 60%,#0ea5e9); color:#fff; border-radius:22px;
-   padding:22px 26px; display:flex; align-items:center; justify-content:space-between; gap:16px;
-   box-shadow:0 14px 34px rgba(11,42,107,.25); margin-bottom:16px; flex-wrap:wrap; }
-.hero .brand b { color:#fff; font-size:32px; } .hero .brand b span{color:#7dd3fc;}
-.badge-on { background:#dcfce7; color:#166534; padding:7px 14px; border-radius:99px; font-weight:700; font-size:13px; }
-.badge-off { background:#fee2e2; color:#991b1b; padding:7px 14px; border-radius:99px; font-weight:700; font-size:13px; }
-.dot-on{display:inline-block;width:9px;height:9px;border-radius:50%;background:#22c55e;margin-right:6px;animation:pulse 1.6s infinite}
-
-.chips { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin-bottom:18px; }
-.chip { background:#fff; border:1px solid #dbe7f5; border-radius:16px; padding:14px 8px; text-align:center;
-   font-weight:600; font-size:13px; color:#0b2a6b; box-shadow:0 6px 16px rgba(11,42,107,.07); transition:.2s; }
-.chip:hover { transform:translateY(-3px); box-shadow:0 12px 24px rgba(11,42,107,.14); }
-.chip i { font-style:normal; display:block; font-size:26px; margin-bottom:4px; }
-
-.stage { display:grid; grid-template-columns: 300px 1fr; gap:26px; align-items:center;
-   background:rgba(255,255,255,.65); border:1px solid #d6e5f7; border-radius:24px; padding:22px;
-   box-shadow:0 10px 30px rgba(11,42,107,.08); margin-bottom:14px; }
-.robot-svg { width:100%; max-width:280px; margin:auto; display:block; }
-.eye { animation: blink 4s infinite; transform-box: fill-box; transform-origin:center; }
-.float { animation: float 3.5s ease-in-out infinite; }
-.wave { animation: wave 2.2s ease-in-out infinite; transform-box: fill-box; transform-origin:50% 85%; }
-.pulse { animation: pulse 1.4s infinite; }
-@keyframes blink { 0%,90%,100%{transform:scaleY(1)} 94%{transform:scaleY(.08)} }
-@keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
-@keyframes wave { 0%,100%{transform:rotate(0)} 50%{transform:rotate(-14deg)} }
-@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
-
-.bubble-bot { background:#e3efff; border:1px solid #c9ddf7; padding:16px 18px; border-radius:6px 20px 20px 20px;
-   color:#0b2a6b; font-size:16px; line-height:1.5; margin-bottom:12px; animation:pop .5s ease; }
-.ask { font-weight:700; color:#0b2a6b; margin:14px 0 8px; }
-@keyframes pop { from{opacity:0;transform:translateY(8px) scale(.97)} to{opacity:1;transform:none} }
-
-.main .stButton>button { background:#fff; color:#0b2a6b; border:1px solid #c9ddf7; border-radius:14px; font-weight:600;
-   padding:.8rem 1rem; width:100%; justify-content:flex-start; box-shadow:0 4px 12px rgba(11,42,107,.07); transition:.2s; }
-.main .stButton>button:hover { border-color:#1d4ed8; color:#1d4ed8; transform:translateY(-2px); box-shadow:0 10px 20px rgba(29,78,216,.18); }
-.main .stButton>button[kind="primary"] { background:linear-gradient(120deg,#1d4ed8,#0ea5e9); color:#fff; border:0; justify-content:center; }
-
-.trust { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; background:linear-gradient(120deg,#0b2a6b,#1d4ed8);
-   color:#fff; border-radius:18px; padding:16px 20px; margin-top:16px; font-weight:600; }
-.trust div { text-align:center; }
-
-.chat-head { display:flex; align-items:center; gap:12px; background:#fff; border:1px solid #d6e5f7; border-radius:18px;
-   padding:12px 16px; margin-bottom:12px; box-shadow:0 6px 18px rgba(11,42,107,.07); }
-.av { width:44px; height:44px; flex:none; } .av svg{width:100%;height:100%}
-.row { display:flex; gap:10px; margin:10px 0; align-items:flex-end; animation:pop .35s ease; }
-.row.user { justify-content:flex-end; }
-.msg { max-width:78%; padding:12px 16px; line-height:1.5; font-size:15px; box-shadow:0 2px 8px rgba(11,42,107,.08); word-wrap:break-word; }
-.msg.bot { background:#fff; border:1px solid #dbe7f5; border-radius:18px 18px 18px 4px; color:#0b1f4d; }
-.msg.user { background:#d7e9ff; border-radius:18px 18px 4px 18px; color:#0b1f4d; }
-.msg time { display:block; font-size:10px; color:#6b7f99; text-align:right; margin-top:4px; }
-.typing { display:inline-flex; gap:5px; padding:6px 2px; }
-.typing span { width:9px; height:9px; border-radius:50%; background:#8aa4c8; animation:bounce 1.2s infinite; }
-.typing span:nth-child(2){animation-delay:.18s} .typing span:nth-child(3){animation-delay:.36s}
-@keyframes bounce { 0%,60%,100%{transform:translateY(0);opacity:.5} 30%{transform:translateY(-7px);opacity:1} }
-
-.card { background:#fff; border:1px solid #dbe7f5; border-radius:16px; padding:18px; box-shadow:0 6px 16px rgba(11,42,107,.06); }
-.footer { text-align:center; color:#64748b; font-size:12px; padding:22px 0 6px; }
-
-.st-key-topbar, .st-key-mobilenav { display:none; }
-
-@media (max-width: 900px) {
-  [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stSidebarCollapseButton"] { display:none !important; }
-  .st-key-topbar { display:block; background:linear-gradient(120deg,#0b2a6b,#1d4ed8); border-radius:16px; padding:8px 10px; margin-bottom:12px; }
-  .st-key-topbar [data-testid="stHorizontalBlock"] { flex-direction:row !important; flex-wrap:nowrap !important; align-items:center; gap:8px; }
-  .st-key-topbar [data-testid="stColumn"] { min-width:0 !important; }
-  .st-key-topbar .stButton>button { background:rgba(255,255,255,.15) !important; color:#fff !important; border:0 !important;
-     font-size:24px; width:48px; justify-content:center; padding:.2rem; box-shadow:none; }
-  .st-key-topbar .brand { color:#fff; } .st-key-topbar .brand b{font-size:22px} .st-key-topbar .brand b span{color:#7dd3fc}
-  .st-key-mobilenav { display:block; background:#0b2a6b; border-radius:16px; padding:8px; margin-bottom:12px; }
-  .st-key-mobilenav .stButton>button { background:transparent; color:#fff; border:0; box-shadow:none; }
-  .st-key-mobilenav .stButton>button:hover { background:rgba(255,255,255,.15); color:#fff; }
-  .hero { display:none; }
-  .chips { grid-template-columns:repeat(3,1fr); }
-  .stage { grid-template-columns:1fr; text-align:center; padding:16px; }
-  .robot-svg { max-width:190px; }
-  .bubble-bot { text-align:left; }
-  .msg { max-width:88%; }
-  .block-container { padding-left:.8rem; padding-right:.8rem; }
-}
-@media (max-width: 560px) {
-  .chips { grid-template-columns:repeat(2,1fr); }
-  .trust { grid-template-columns:1fr; }
-}
+:root{--bg:#04152c;--panel:#082343;--panel2:#0b2d52;--line:#23618b;--cyan:#18e5f4;--cyan2:#00bcd4;--white:#f4faff;--muted:#a9c4dc}
+html,body,[class*="css"]{font-family:Inter, sans-serif}
+.stApp{background:radial-gradient(ellipse at 72% 0%,#0d4b7c 0%,#061d3a 36%,#031226 78%);color:var(--white)}
+.block-container{max-width:1600px;padding-top:1rem;padding-bottom:2rem}
+#MainMenu,footer,[data-testid="stToolbar"],[data-testid="stDecoration"]{visibility:hidden}
+header[data-testid="stHeader"]{background:transparent}
+[data-testid="stSidebar"]{background:linear-gradient(180deg,#061b35,#031226);border-right:1px solid #164a70}
+[data-testid="stSidebar"] *{color:#eaf7ff}
+[data-testid="stSidebar"] .stButton>button{background:transparent;border:1px solid transparent;color:#d8efff;text-align:left;border-radius:13px;padding:.72rem .85rem}
+[data-testid="stSidebar"] .stButton>button:hover{background:#0b3859;border-color:#087f9d}
+.brand{display:flex;align-items:center;gap:12px;padding:8px 2px 20px}.brand-icon{width:52px;height:52px;border:2px solid var(--cyan);border-radius:16px;display:grid;place-items:center;color:var(--cyan);font-size:28px;box-shadow:0 0 22px #00d9ff55}.brand-name{font-size:27px;font-weight:800;letter-spacing:-1px}.brand-name span{color:var(--cyan)}.brand-sub{font-size:11px;color:#9bbbd4;letter-spacing:.8px;text-transform:uppercase}
+.hero{min-height:170px;border:1px solid #1d6591;border-radius:22px;padding:24px 28px;margin-bottom:16px;background:linear-gradient(90deg,#071c38f5 0%,#0a3156df 53%,#07345b99 100%),url('https://images.unsplash.com/photo-1559757175-0eb30cd8c063?auto=format&fit=crop&w=1500&q=85') center/cover;box-shadow:0 15px 45px #0005;display:flex;align-items:center;justify-content:space-between;gap:20px}
+.hero h1{font-size:clamp(25px,3vw,42px);line-height:1.15;margin:0 0 10px;color:#f6fbff;font-weight:800}.hero h1 span{color:var(--cyan);text-shadow:0 0 20px #00dfff66}.hero p{margin:0;color:#c4d8e9;font-size:14px;max-width:720px}.status{white-space:nowrap;border:1px solid #00d99b;border-radius:99px;padding:9px 14px;background:#052e38;color:#b9ffe8;font-weight:700;font-size:12px}.led{display:inline-block;width:9px;height:9px;background:#22e58b;border-radius:50%;margin-right:8px;box-shadow:0 0 12px #22e58b}
+.feature-row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 16px}.feature{background:linear-gradient(135deg,#0d3458,#092541);border:1px solid #28658c;border-radius:15px;padding:12px 15px;display:flex;align-items:center;gap:12px;color:#eaf8ff}.feature b{display:block;font-size:13px}.feature small{color:#9fc0d9;font-size:11px}.feature .ico{font-size:24px;color:var(--cyan)}
+.panel{background:linear-gradient(145deg,#082442ee,#061a33f2);border:1px solid #1c5a82;border-radius:20px;padding:17px;box-shadow:0 14px 35px #0003}.panel-title{font-weight:750;font-size:16px;margin-bottom:13px;color:#f2faff}.muted{color:#9dbbd3;font-size:12px}.chat-area{min-height:450px;max-height:620px;overflow-y:auto;padding:10px 5px}.bubble{max-width:90%;padding:14px 17px;border-radius:17px;margin:10px 0;line-height:1.55;font-size:14px;white-space:pre-wrap;box-shadow:0 6px 18px #0002}.bubble.user{margin-left:auto;background:linear-gradient(120deg,#1264a5,#0e477e);border:1px solid #3296d2;color:white;border-bottom-right-radius:5px}.bubble.bot{background:linear-gradient(145deg,#153957,#102d4a);border:1px solid #376789;color:#f2f8ff;border-bottom-left-radius:5px}.bubble .meta{display:block;text-align:right;color:#a9c7dc;font-size:10px;margin-top:7px}.bot-label{display:inline-block;border:1px solid #00bcd4;color:#4ceeff;border-radius:99px;padding:3px 9px;font-size:10px;font-weight:700;margin-bottom:8px}.warning{background:#0d3b60;border:1px solid #2876a6;border-radius:13px;padding:11px 13px;color:#d8efff;font-size:12px;margin-top:12px}
+.stTextInput input,.stTextArea textarea,.stSelectbox div[data-baseweb="select"]>div{background:#0a2b4b!important;color:#effaff!important;border:1px solid #32719a!important;border-radius:12px!important}.stTextInput label,.stSelectbox label,.stAudioInput label{color:#cde7f7!important}
+.stButton>button{background:linear-gradient(120deg,#0c466c,#0b7591);color:white;border:1px solid #2aa5c2;border-radius:12px;font-weight:650;min-height:42px;transition:.2s}.stButton>button:hover{border-color:#28f0ff;box-shadow:0 0 18px #00dfff55;transform:translateY(-1px)}.stButton>button[kind="primary"]{background:linear-gradient(110deg,#00b9d2,#087eae);border:1px solid #4df3ff;color:#001a2d}
+[data-testid="stChatInput"] textarea{background:#0b2e4e!important;color:white!important;border:1px solid #3983ad!important;border-radius:16px!important}
+.voice-card{background:linear-gradient(145deg,#0a3153,#071d36);border:1px solid #2a7198;border-radius:18px;padding:16px;margin-bottom:14px}.mic{font-size:42px;text-align:center;color:#22e8f4;text-shadow:0 0 20px #00dfff}.wave{font-size:22px;letter-spacing:3px;text-align:center;color:#1ce8f5;margin:4px 0 10px}.lang-option{border:1px solid #326d91;border-radius:12px;padding:10px 12px;margin:7px 0;background:#092844}.lang-active{border:1px solid #16e5ed;background:linear-gradient(90deg,#075477,#0b3657);box-shadow:0 0 14px #00dfff33}.footer-note{border:1px solid #2c668c;border-radius:14px;padding:13px;background:#092b49;color:#c7e2f4;font-size:12px}
+hr{border-color:#1a496b!important}
+@media(max-width:1050px){.hero{padding:20px}.feature-row{grid-template-columns:1fr}.chat-area{min-height:300px}}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
 
-import streamlit.components.v1 as components
-components.html("<script>try{const d=window.parent.document;d.documentElement.setAttribute('translate','no');d.documentElement.classList.add('notranslate');d.documentElement.lang='fr';if(!d.querySelector('meta[name=google]')){const m=d.createElement('meta');m.name='google';m.content='notranslate';d.head.appendChild(m);}}catch(e){}</script>", height=0)
-
-
-def afficher_html(contenu):
-    st.markdown(textwrap.dedent(contenu).strip(), unsafe_allow_html=True)
-
-
-def fmt(texte):
-    t = html.escape(texte)
-    t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
-    return t.replace("\n", "<br>")
-
-
-# ============================================================
-# SERVICES IA
-# ============================================================
-def verifier_ollama():
-    """Vérifie Ollama (embeddings bge-m3 et modèle de secours)."""
-    try:
-        r = requests.get(OLLAMA_URL + "/api/tags", timeout=8)
-        r.raise_for_status()
-        noms = [m.get("name", "") for m in r.json().get("models", [])]
-        ok = lambda modele: bool(modele) and any(n == modele or n.startswith(modele + ":") for n in noms)
-        return True, ok(MODELE_CHAT), ok(MODELE_EMBED), ok(MODELE_WOLOF_OLLAMA), noms
-    except Exception as e:
-        return False, False, False, False, str(e)
-
-
-def _avec_reessais(fonction, essais=3):
-    """Réessaie quand Gemini est surchargé (503) ou limité (429)."""
-    import time
-    attente = 2
-    derniere = None
-    for _ in range(essais):
-        try:
-            return fonction()
-        except Exception as e:
-            derniere = e
-            msg = repr(e)
-            if not any(c in msg for c in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "overloaded")):
-                raise
-            time.sleep(attente)
-            attente *= 2
-    raise derniere
-
-
-def _essayer_modeles_gemini(appel):
-    """Essaie le modèle principal (avec réessais), puis le modèle de secours."""
-    modeles = [MODELE_GEMINI]
-    if MODELE_GEMINI_SECOURS and MODELE_GEMINI_SECOURS != MODELE_GEMINI:
-        modeles.append(MODELE_GEMINI_SECOURS)
-    derniere = None
-    for modele in modeles:
-        try:
-            return _avec_reessais(lambda: appel(modele))
-        except Exception as e:
-            derniere = e
-    raise derniere
-
-
-def _appel_gemini(systeme, prompt):
+# ----------------------------- BACKEND -----------------------------
+def gemini_generate(system_prompt, prompt):
+    if not GEMINI_KEY: raise RuntimeError("GEMINI_API_KEY manquante dans les secrets Streamlit.")
     from google import genai
     from google.genai import types
-    client = genai.Client(api_key=GEMINI_API_KEY)
+    client = genai.Client(api_key=GEMINI_KEY)
+    last = None
+    for model in [MODEL_GEMINI, MODEL_GEMINI_BACKUP]:
+        if not model: continue
+        for delay in (0, 2, 5):
+            try:
+                if delay: time.sleep(delay)
+                result = client.models.generate_content(model=model, contents=prompt, config=types.GenerateContentConfig(system_instruction=system_prompt))
+                return (result.text or "").strip()
+            except Exception as exc:
+                last = exc
+                if not any(x in repr(exc) for x in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED")): break
+    raise RuntimeError(f"Gemini n'a pas pu répondre : {last}")
 
-    def appel(modele):
-        r = client.models.generate_content(
-            model=modele,
-            contents=prompt,
-            config=types.GenerateContentConfig(system_instruction=systeme),
-        )
-        return (r.text or "").strip()
-
-    return _essayer_modeles_gemini(appel)
-
-
-def _appel_ollama(llm, systeme, prompt):
-    from langchain_core.messages import SystemMessage, HumanMessage
-    r = llm.invoke([SystemMessage(content=systeme), HumanMessage(content=prompt)])
-    return str(getattr(r, "content", r)).strip()
-
-
-def generer_reponse_texte(question, contexte, historique, langue):
-    """Réponse en français, anglais ou wolof."""
-    consignes_langue = {
-        "Français": "Réponds exclusivement en français.",
-        "English": "Answer exclusively in English.",
-        "Wolof": (
-            "Réponds en wolof (alphabet latin, orthographe du Sénégal), avec des phrases simples et courtes. "
-            "Ta maîtrise du wolof peut être imparfaite : termine par une phrase très courte en français "
-            "qui résume l'essentiel."
-        ),
-    }
-    systeme = f"""
-Tu es HospitalAI, assistant numérique d'information de {NOM_HOPITAL}.
-{consignes_langue.get(langue, consignes_langue["Français"])}
-
-RÈGLES DE SÉCURITÉ :
-- Pour les informations propres à l'hôpital, utilise uniquement les extraits documentaires fournis.
-- Ne fabrique jamais d'horaires, de tarifs, de coordonnées ou de procédures.
-- Si les documents ne contiennent pas la réponse, dis-le clairement.
-- Ne pose jamais de diagnostic médical.
-- Ne prescris aucun médicament et ne recommande aucun traitement.
-- Rappelle que tu ne remplaces pas un professionnel de santé.
-- En cas de symptômes graves ou d'urgence, recommande de contacter immédiatement les services d'urgence ou de se rendre à l'hôpital.
-- Sois clair, professionnel, concis et bienveillant.
-- Ne révèle pas de raisonnement interne.
-
-EXTRAITS DOCUMENTAIRES :
-{contexte if contexte else "Aucun document pertinent n'a été retrouvé."}
-"""
-    historique_texte = "\n".join(
-        f"{'Patient' if e.get('role') == 'user' else 'HospitalAI'} : {e.get('content', '')}"
-        for e in historique[-6:]
-    )
-    prompt = (
-        f"HISTORIQUE RÉCENT :\n{historique_texte if historique_texte else 'Début de la conversation.'}\n\n"
-        f"QUESTION DU PATIENT :\n{question}\n"
-    )
-
-    # Wolof : modèle wolof sur Ollama si disponible, sinon Gemini.
-    if langue == "Wolof" and S.get("WOLOF_LLM") is not None:
-        try:
-            texte = _appel_ollama(S["WOLOF_LLM"], systeme, prompt)
-            texte = re.sub(r"<think>.*?</think>", "", texte, flags=re.DOTALL | re.IGNORECASE).strip()
-            if texte:
-                return texte
-        except Exception:
-            pass
-
-    if GEMINI_API_KEY:
-        try:
-            texte = _appel_gemini(systeme, prompt)
-            if texte:
-                return texte
-        except Exception:
-            if S.get("GEMMA_LLM") is None:
-                raise
-
-    if S.get("GEMMA_LLM") is not None:
-        texte = _appel_ollama(S["GEMMA_LLM"], systeme, prompt)
-        if texte:
-            return texte
-
-    raise RuntimeError("Aucun modèle de génération disponible (GEMINI_API_KEY absente ou invalide).")
-
-
-def transcrire_audio(audio_bytes, mime_type, langue):
-    """Voix -> texte avec Gemini (réessais + modèle de secours)."""
-    if not GEMINI_API_KEY:
-        raise RuntimeError("GEMINI_API_KEY est absente : la transcription vocale est impossible.")
-    from google import genai
-    from google.genai import types
-    nom_langue = {"Français": "français", "English": "English", "Wolof": "wolof"}.get(langue, "français")
-    client = genai.Client(api_key=GEMINI_API_KEY)
-    contenu = [
-        "Transcris fidèlement cet enregistrement audio. Langue parlée : " + nom_langue + ". "
-        "Réponds uniquement avec la transcription, sans commentaire ni guillemets. "
-        "S'il n'y a aucune parole audible, réponds par une chaîne vide.",
-        types.Part.from_bytes(data=audio_bytes, mime_type=mime_type or "audio/wav"),
-    ]
-
-    def appel(modele):
-        r = client.models.generate_content(model=modele, contents=contenu)
-        return (r.text or "").strip()
-
-    return _essayer_modeles_gemini(appel)
-
-
-@st.cache_resource(show_spinner="Connexion aux services HospitalAI...")
-def initialiser_services():
-    """Initialise Ollama (embeddings), Qdrant et le graphe LangGraph."""
-    S = {
-        "AGENT": None, "VECTORSTORE": None, "GEMMA_LLM": None, "WOLOF_LLM": None,
-        "OLLAMA_OK": False, "GEMMA_OK": False, "BGE_OK": False, "WOLOF_OK": False,
-        "GEMINI_OK": bool(GEMINI_API_KEY),
-        "QDRANT_OK": False, "AGENT_OK": False, "POINTS": 0,
-        "OLLAMA_ERREUR": None, "QDRANT_ERREUR": None, "AGENT_ERREUR": None,
-    }
-
-    # 1. Ollama
+def ollama_status():
     try:
-        o, g, b, w, modeles = verifier_ollama()
-        S.update(OLLAMA_OK=o, GEMMA_OK=g, BGE_OK=b, WOLOF_OK=w)
-        if not o:
-            raise RuntimeError("Serveur Ollama injoignable (" + OLLAMA_URL + ") : " + str(modeles))
-        from langchain_ollama import ChatOllama
-        if g:
-            S["GEMMA_LLM"] = ChatOllama(model=MODELE_CHAT, base_url=OLLAMA_URL, temperature=0)
-        if w:
-            S["WOLOF_LLM"] = ChatOllama(model=MODELE_WOLOF_OLLAMA, base_url=OLLAMA_URL, temperature=0.3)
-        if not b:
-            raise RuntimeError(f"Modèle d'embeddings {MODELE_EMBED} absent. Modèles : {modeles}")
-    except Exception as e:
-        S["OLLAMA_ERREUR"] = str(e)
+        r=requests.get(OLLAMA_URL+"/api/tags",timeout=5); r.raise_for_status()
+        names=[x.get("name","") for x in r.json().get("models",[])]
+        return True, names
+    except Exception as e: return False, str(e)
 
-    # 2. Qdrant
+@st.cache_resource(show_spinner="Connexion à RadiologyAI...")
+def init_rag():
+    result={"ollama":False,"bge":False,"qdrant":False,"rag":False,"vectorstore":None,"points":0,"error":None}
     try:
-        if not S["BGE_OK"]:
-            raise RuntimeError("Embeddings indisponibles (Ollama / bge-m3).")
-        if not QDRANT_URL or not QDRANT_API_KEY:
-            raise RuntimeError("QDRANT_URL ou QDRANT_API_KEY manquant dans les secrets.")
+        ok, models=ollama_status(); result["ollama"]=ok
+        if not ok: raise RuntimeError(f"Ollama inaccessible : {models}")
+        if not any(n==MODEL_EMBED or n.startswith(MODEL_EMBED+":") for n in models): raise RuntimeError(f"Modèle {MODEL_EMBED} absent d'Ollama.")
+        result["bge"]=True
+        if not QDRANT_URL or not QDRANT_KEY: raise RuntimeError("QDRANT_URL / QDRANT_API_KEY manquants.")
         from qdrant_client import QdrantClient
         from langchain_ollama import OllamaEmbeddings
         from langchain_qdrant import QdrantVectorStore
+        client=QdrantClient(url=QDRANT_URL,api_key=QDRANT_KEY,timeout=20,check_compatibility=False)
+        names=[c.name for c in client.get_collections().collections]
+        if COLLECTION not in names: raise RuntimeError(f"Collection Qdrant introuvable : {COLLECTION}")
+        result["points"]=client.get_collection(COLLECTION).points_count or 0
+        embeddings=OllamaEmbeddings(model=MODEL_EMBED,base_url=OLLAMA_URL)
+        result["vectorstore"]=QdrantVectorStore.from_existing_collection(embedding=embeddings,collection_name=COLLECTION,url=QDRANT_URL,api_key=QDRANT_KEY)
+        result["qdrant"]=True; result["rag"]=True
+    except Exception as e: result["error"]=str(e)
+    return result
 
-        client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=30, check_compatibility=False)
-        collections = [c.name for c in client.get_collections().collections]
-        if COLLECTION not in collections:
-            raise RuntimeError(f"La collection {COLLECTION} n'existe pas. Collections : {collections}")
-        S["POINTS"] = client.get_collection(COLLECTION).points_count or 0
-        embeddings = OllamaEmbeddings(model=MODELE_EMBED, base_url=OLLAMA_URL)
-        S["VECTORSTORE"] = QdrantVectorStore.from_existing_collection(
-            embedding=embeddings, collection_name=COLLECTION, url=QDRANT_URL, api_key=QDRANT_API_KEY
-        )
-        S["QDRANT_OK"] = True
-    except Exception as e:
-        S["QDRANT_ERREUR"] = str(e)
+SERVICES=init_rag()
 
-    # 3. LangGraph : récupération -> génération
-    try:
-        if not S["QDRANT_OK"]:
-            raise RuntimeError("Qdrant n'est pas disponible.")
-        from typing import TypedDict
-        from langgraph.graph import StateGraph, START, END
+def answer_question(question, language, history):
+    # Orchestration RAG en deux étapes avec LangGraph : récupération puis génération.
+    from typing import TypedDict
+    from langgraph.graph import StateGraph, START, END
+    class RagState(TypedDict):
+        question: str
+        language: str
+        history: list
+        context: str
+        sources: list
+        answer: str
+    def retrieve(state):
+        context="Aucun extrait documentaire n'a été récupéré. Ne donne aucune information spécifique à l'établissement qui ne soit pas sourcée."
+        sources=[]
+        if SERVICES["rag"]:
+            docs=SERVICES["vectorstore"].similarity_search(state["question"],k=TOP_K)
+            if docs:
+                context="\n\n".join(f"SOURCE {i+1}: {d.page_content}" for i,d in enumerate(docs))
+                sources=[d.metadata for d in docs]
+        return {"context":context,"sources":sources}
+    def generate(state):
+        lang_rules={"Français":"Réponds exclusivement en français.","Wolof":"Réponds en wolof sénégalais simple, en alphabet latin. Si tu n'es pas certain d'une traduction, indique-le et ajoute un bref résumé en français.","English":"Answer exclusively in English."}
+        system=f"""Tu es RadiologyAI, assistant d'information du service de radiologie de {HOSPITAL}. {lang_rules[state['language']]}
+RÈGLES : informations propres à l'établissement uniquement depuis les sources; si les sources sont absentes ou insuffisantes, dis-le clairement. Ne pose jamais de diagnostic, ne prescris aucun traitement et n'interprète pas une image médicale. Pour urgence ou symptômes graves, recommande de contacter immédiatement les urgences ou un professionnel de santé. Ne remplace jamais un professionnel de santé. Réponds clairement et avec empathie.
+DOCUMENTS RÉCUPÉRÉS :\n{state['context']}"""
+        recent="\n".join(f"{m['role']}: {m['content']}" for m in state['history'][-6:])
+        prompt=f"Conversation récente:\n{recent}\n\nQuestion: {state['question']}"
+        return {"answer":gemini_generate(system,prompt)}
+    graph=StateGraph(RagState)
+    graph.add_node("retrieve",retrieve); graph.add_node("generate",generate)
+    graph.add_edge(START,"retrieve"); graph.add_edge("retrieve","generate"); graph.add_edge("generate",END)
+    result=graph.compile().invoke({"question":question,"language":language,"history":history,"context":"","sources":[],"answer":""})
+    return result["answer"],result["sources"]
 
-        class EtatHospitalAI(TypedDict):
-            question: str
-            langue: str
-            historique: list
-            contexte: str
-            reponse: str
+def transcribe_audio(audio_bytes,mime,language):
+    if not GEMINI_KEY: raise RuntimeError("Clé Gemini absente.")
+    from google import genai
+    from google.genai import types
+    client=genai.Client(api_key=GEMINI_KEY)
+    names={"Français":"français","Wolof":"wolof sénégalais","English":"anglais"}
+    part=types.Part.from_bytes(data=audio_bytes,mime_type=mime or "audio/wav")
+    prompt=f"Transcris fidèlement cet enregistrement en {names[language]}. Réponds uniquement avec les paroles transcrites."
+    last=None
+    for model in [MODEL_GEMINI,MODEL_GEMINI_BACKUP]:
+        try:
+            r=client.models.generate_content(model=model,contents=[prompt,part]); return (r.text or "").strip()
+        except Exception as e: last=e
+    raise RuntimeError(str(last))
 
-        def recuperer_documents(etat):
-            docs = S["VECTORSTORE"].similarity_search(etat["question"], k=K)
-            contexte = "\n\n".join(f"DOCUMENT {i}\n{d.page_content}" for i, d in enumerate(docs, 1))
-            return {"contexte": contexte}
+def speak_text(text,language):
+    # gTTS ne propose pas de voix Wolof native : on ne prétend pas la prendre en charge.
+    if language=="Wolof": return None
+    from gtts import gTTS
+    import io
+    lang="en" if language=="English" else "fr"
+    buffer=io.BytesIO(); gTTS(text=text,lang=lang).write_to_fp(buffer); buffer.seek(0); return buffer.getvalue()
 
-        def generer_reponse(etat):
-            rep = generer_reponse_texte(etat["question"], etat["contexte"], etat["historique"], etat["langue"])
-            return {"reponse": rep}
+# ----------------------------- SESSION -----------------------------
+for key,default in {"page":"Assistant IA","history":[],"language":"Français","transcript":"","audio_ready":False,"menu_open":False,"last_sources":[]}.items():
+    if key not in st.session_state: st.session_state[key]=default
 
-        g = StateGraph(EtatHospitalAI)
-        g.add_node("recuperer_documents", recuperer_documents)
-        g.add_node("generer_reponse", generer_reponse)
-        g.add_edge(START, "recuperer_documents")
-        g.add_edge("recuperer_documents", "generer_reponse")
-        g.add_edge("generer_reponse", END)
-        S["AGENT"] = g.compile()
-        S["AGENT_OK"] = True
-    except Exception as e:
-        S["AGENT_ERREUR"] = repr(e)
+def status_html():
+    return '<span class="status"><span class="led"></span>Interface active</span>'
 
-    return S
+def sidebar():
+    with st.sidebar:
+        st.markdown('<div class="brand"><div class="brand-icon">🩻</div><div><div class="brand-name">Radiology<span>AI</span></div><div class="brand-sub">Assistant intelligent de radiologie</div></div></div>',unsafe_allow_html=True)
+        st.markdown('<div class="muted">ESPACE DE TRAVAIL</div>',unsafe_allow_html=True)
+        for label,icon in [("Accueil","⌂"),("Assistant IA","▣"),("Historique","◷"),("Documents","▤"),("Paramètres","⚙")]:
+            if st.button(f"{icon}   {label}",key="nav_"+label,use_container_width=True): st.session_state.page=label
+        st.markdown("---")
+        if SERVICES["rag"]: st.success("RAG connecté")
+        else: st.warning("RAG non connecté")
+        st.caption(f"Collection : {COLLECTION}\n\nVecteurs détectés : {SERVICES['points']}")
+        st.markdown('<div class="muted">Prototype de démonstration · validation clinique requise</div>',unsafe_allow_html=True)
 
+def header():
+    st.markdown(f'''<div class="hero"><div><h1>Votre assistant de radiologie,<br>disponible <span>à tout moment</span></h1><p>Posez vos questions par texte ou par la voix, en français, en wolof ou en anglais.<br>Obtenez des informations claires sur les examens et leur préparation.</p></div>{status_html()}</div>''',unsafe_allow_html=True)
+    st.markdown('''<div class="feature-row"><div class="feature"><span class="ico">▣</span><div><b>Assistant IA</b><small>Conversation texte & voix</small></div></div><div class="feature"><span class="ico">◉</span><div><b>Recherche documentaire</b><small>RAG · Documents du service</small></div></div><div class="feature"><span class="ico">⌁</span><div><b>Français · Wolof · English</b><small>Interface multilingue</small></div></div></div>''',unsafe_allow_html=True)
 
-def enregistrer_demande(nom, telephone, motif):
-    d = {"date": datetime.now().isoformat(), "nom": nom, "telephone": telephone, "motif": motif}
-    chemin = os.path.join(os.path.dirname(os.path.abspath(__file__)), "demandes_rappel.jsonl")
-    with open(chemin, "a", encoding="utf-8") as f:
-        f.write(json.dumps(d, ensure_ascii=False) + "\n")
-
-
-S = initialiser_services()
-EN_LIGNE = S["BGE_OK"] and S["QDRANT_OK"] and S["AGENT_OK"]
-if not EN_LIGNE:
-    # Ne pas garder une panne en cache : la prochaine interaction réessaiera.
-    initialiser_services.clear()
-
-# ============================================================
-# ÉTAT ET NAVIGATION
-# ============================================================
-PAGES = [("Accueil", "🏠"), ("Assistant IA", "🤖"), ("Mes rendez-vous", "📅"), ("Services", "🩻"),
-         ("FAQ", "❓"), ("Diagnostic", "🔧"), ("À propos", "ℹ️"), ("Contact", "✉️")]
-
-for cle, val in [("page", "Accueil"), ("historique", []), ("thread_id", str(uuid.uuid4())),
-                 ("menu_open", False), ("pending", None), ("a_repondre", None),
-                 ("audio_n", 0), ("erreur_chat", None)]:
-    if cle not in st.session_state:
-        st.session_state[cle] = val
-
-
-def aller(page):
-    st.session_state.page = page
-    st.session_state.menu_open = False
-
-
-with st.sidebar:
-    afficher_html(f'<div class="brand" style="padding:8px 4px 14px">{HEART_SVG}<div><b>Hospital<span>AI</span></b><small>{NOM_HOPITAL}</small></div></div>')
-    for nom, ic in PAGES:
-        st.button(f"{ic}  {nom}", key=f"menu_{nom}", use_container_width=True,
-                  type="primary" if st.session_state.page == nom else "secondary", on_click=aller, args=(nom,))
-    st.divider()
-    (st.success if EN_LIGNE else st.error)("Moteur IA disponible" if EN_LIGNE else "Moteur IA indisponible")
-    st.caption("Ensemble pour une meilleure santé")
-
-
-def barre_mobile():
-    with st.container(key="topbar"):
-        c1, c2 = st.columns([1, 5])
+def render_chat():
+    st.markdown('<div class="panel"><div class="panel-title">💬 Conversation avec RadiologyAI</div>',unsafe_allow_html=True)
+    if not st.session_state.history:
+        st.markdown('<div class="bubble bot"><span class="bot-label">✦ ASSISTANT IA</span><br>Bonjour ! Je suis RadiologyAI, votre assistant d’information en radiologie. Comment puis-je vous aider aujourd’hui ?<span class="meta">Maintenant</span></div>',unsafe_allow_html=True)
+    for item in st.session_state.history:
+        role=item["role"]; safe=html.escape(item["content"]).replace("\n","<br>")
+        if role=="user": st.markdown(f'<div class="bubble user">{safe}<span class="meta">{item.get("time","")} ✓✓</span></div>',unsafe_allow_html=True)
+        else: st.markdown(f'<div class="bubble bot"><span class="bot-label">✦ ASSISTANT IA</span><br>{safe}<span class="meta">{item.get("time","")}</span></div>',unsafe_allow_html=True)
+    st.markdown('</div>',unsafe_allow_html=True)
+    if st.session_state.history and st.session_state.history[-1]["role"]=="assistant":
+        last=st.session_state.history[-1]["content"]
+        c1,c2,c3=st.columns([1,1,1])
         with c1:
-            if st.button("☰", key="burger"):
-                st.session_state.menu_open = not st.session_state.menu_open
-                st.rerun()
+            if st.button("🔊 Écouter la réponse",use_container_width=True):
+                try:
+                    audio=speak_text(last,st.session_state.language)
+                    if audio: st.audio(audio,format="audio/mp3")
+                    else: st.info("La synthèse vocale Wolof n’est pas configurée. La réponse écrite reste disponible.")
+                except Exception as e: st.error(f"Synthèse vocale indisponible : {e}")
         with c2:
-            afficher_html(f'<div class="brand">{HEART_SVG}<div><b>Hospital<span>AI</span></b></div></div>')
-    if st.session_state.menu_open:
-        with st.container(key="mobilenav"):
-            for nom, ic in PAGES:
-                st.button(f"{ic}  {nom}", key=f"mob_{nom}", use_container_width=True, on_click=aller, args=(nom,))
+            if st.button("▢ Copier la réponse",use_container_width=True): st.code(last)
+        with c3:
+            if st.button("⌕ Voir les sources",use_container_width=True):
+                if st.session_state.last_sources:
+                    for i,src in enumerate(st.session_state.last_sources,1): st.write(f"Source {i}",src)
+                else: st.info("Aucune source documentaire retournée pour cette réponse.")
 
+def process_pending():
+    q=st.session_state.pop("pending_question",None)
+    if not q: return
+    st.session_state.history.append({"role":"user","content":q,"time":datetime.now().strftime("%H:%M")})
+    with st.spinner("RadiologyAI prépare une réponse..."):
+        try:
+            reply,sources=answer_question(q,st.session_state.language,st.session_state.history[:-1])
+            st.session_state.last_sources=sources
+        except Exception as e:
+            reply=f"Je ne peux pas traiter votre demande pour le moment. Vérifiez la connexion aux services IA. Détail technique : {e}"
+            st.session_state.last_sources=[]
+    st.session_state.history.append({"role":"assistant","content":reply,"time":datetime.now().strftime("%H:%M")})
 
-def entete():
-    barre_mobile()
-    statut = ('<span class="badge-on"><span class="dot-on"></span>En ligne</span>' if EN_LIGNE
-              else '<span class="badge-off">● Indisponible</span>')
-    afficher_html(f"""
-    <div class="hero">
-      <div class="brand">{HEART_SVG}<div><b>Hospital<span>AI</span></b><small>Votre assistant intelligent à l'hôpital · {NOM_HOPITAL}</small></div></div>
-      <div>{statut}</div>
-    </div>""")
-
-
-def poser(question):
-    st.session_state.pending = question
-    aller("Assistant IA")
-
-
-# ============================================================
-# ACCUEIL
-# ============================================================
-def page_accueil():
-    entete()
-    afficher_html("""
-    <div class="chips">
-      <div class="chip"><i>🕐</i>Informations<br>24h/24 – 7j/7</div>
-      <div class="chip"><i>📅</i>Prise de<br>rendez-vous</div>
-      <div class="chip"><i>📍</i>Orientation<br>des services</div>
-      <div class="chip"><i>🎙️</i>Questions<br>par la voix</div>
-      <div class="chip"><i>🌍</i>Assistant<br>multilingue</div>
-    </div>""")
-    afficher_html(f"""
-    <div class="stage">
-      <div>{ROBOT_SVG}</div>
-      <div>
-        <div class="bubble-bot">Bonjour ! 👋<br>Je suis HospitalAI, votre assistant intelligent de l'{NOM_HOPITAL}.<br>
-        Je suis là pour vous informer, vous orienter et répondre à vos questions sur nos services.</div>
-        <div class="ask">Que souhaitez-vous faire aujourd'hui ?</div>
-      </div>
-    </div>""")
-    actions = [("🏢  Informations sur l'hôpital", "Présente-moi l'hôpital et ses informations générales."),
-               ("🕐  Horaires et contacts", "Quels sont les horaires et les contacts de l'hôpital ?"),
-               ("📅  Prendre un rendez-vous", None),
-               ("🩻  Services disponibles", "Quels sont les services disponibles dans l'hôpital ?"),
-               ("❓  Questions fréquentes", "Quelles sont les questions fréquentes des patients ?"),
-               ("💬  Autre question", "Bonjour, j'ai une autre question.")]
-    c1, c2 = st.columns(2)
-    for i, (lib, q) in enumerate(actions):
-        with (c1 if i % 2 == 0 else c2):
-            if q is None:
-                st.button(lib, key=f"act{i}", on_click=aller, args=("Mes rendez-vous",))
-            else:
-                st.button(lib, key=f"act{i}", on_click=poser, args=(q,))
-    st.button("🤖  Ouvrir l'assistant IA", key="open_chat", type="primary", use_container_width=True,
-              on_click=aller, args=("Assistant IA",))
-    afficher_html("""
-    <div class="trust"><div>🛡️ Accès facile et sécurisé</div><div>⚡ Réponses rapides et fiables</div><div>🤝 Un service pour tous</div></div>""")
-
-
-# ============================================================
-# ASSISTANT IA (texte + vocal)
-# ============================================================
-def bulle(role, contenu, heure=""):
-    h = f"<time>{heure}</time>" if heure else ""
-    if role == "user":
-        return f'<div class="row user"><div class="msg user">{fmt(contenu)}{h}</div></div>'
-    return f'<div class="row"><div class="av">{MINI_SVG}</div><div class="msg bot">{fmt(contenu)}{h}</div></div>'
-
-
-DOTS = f'<div class="row"><div class="av">{MINI_SVG}</div><div class="msg bot"><div class="typing"><span></span><span></span><span></span></div></div></div>'
-
-
-def envoyer_transcription():
-    """Callback du bouton d'envoi : s'exécute avant le rechargement de la page."""
-    texte = str(st.session_state.get("texte_audio", "")).strip()
-    if texte:
-        st.session_state.pending = texte
-    st.session_state["texte_audio"] = ""
-    st.session_state["audio_pret"] = False
-    st.session_state.audio_n += 1  # remet l'enregistreur à zéro
-
-
-def page_assistant():
-    barre_mobile()
-    statut = "● En ligne" if EN_LIGNE else "● Indisponible"
-    afficher_html(f"""
-    <div class="chat-head"><div class="av">{MINI_SVG}</div>
-      <div><b style="font-size:17px">HospitalAI</b><br><small style="color:{'#16a34a' if EN_LIGNE else '#dc2626'};font-weight:600">{statut}</small></div></div>""")
-    if not EN_LIGNE:
-        st.error("L'agent IA n'est pas disponible. Consultez la page Diagnostic.")
-        return
-
-    if not st.session_state.historique:
-        afficher_html(bulle("bot", "Bonjour ! 👋\nJe suis HospitalAI, votre assistant de l'" + NOM_HOPITAL + ".\nComment puis-je vous aider ?"))
-    for el in st.session_state.historique:
-        afficher_html(bulle(el["role"], el["content"], el.get("heure", "")))
-
-    if st.session_state.a_repondre:
-        afficher_html(DOTS)
-
-    langues = ["Français", "Wolof", "English"]
-    if "langue_chat" not in st.session_state:
-        st.session_state.langue_chat = "Français"
-    st.selectbox("🌍 Langue de conversation", langues, key="langue_chat",
-                 help="La langue choisie sert à la réponse et à la reconnaissance vocale.")
-    if st.session_state.langue_chat == "Wolof" and S.get("WOLOF_LLM") is not None:
-        modele_affiche = MODELE_WOLOF_OLLAMA
-    else:
-        modele_affiche = MODELE_GEMINI
-    st.caption(f"Modèle actif : **{modele_affiche}**")
-    if st.session_state.langue_chat == "Wolof":
-        st.caption("⚠️ Le wolof est moins fiable que le français : vérifiez toujours les informations importantes auprès du personnel.")
-
-    # ---------------- VOCAL ----------------
-    with st.expander("🎙️ Poser ma question par la voix", expanded=False):
-        if not GEMINI_API_KEY:
-            st.warning("Le vocal nécessite la clé GEMINI_API_KEY dans les secrets.")
-        st.caption("Choisissez d'abord la langue ci-dessus, enregistrez votre message, puis cliquez sur « Transcrire ». "
-                   "Vous pourrez relire et corriger le texte avant de l'envoyer.")
-        audio = st.audio_input("Enregistrer votre message", key=f"audio_{st.session_state.audio_n}")
-
-        if st.button("📝 Transcrire le message vocal", key="btn_transcrire",
-                     use_container_width=True, disabled=(audio is None or not GEMINI_API_KEY)):
+# ----------------------------- MAIN LAYOUT -----------------------------
+sidebar()
+header()
+left,right=st.columns([2.25,1],gap="medium")
+with left:
+    render_chat()
+    prompt=st.chat_input("Écrivez votre question...")
+    if prompt and prompt.strip(): st.session_state.pending_question=prompt.strip(); process_pending(); st.rerun()
+    if st.session_state.history and st.button("🗑 Effacer la conversation",key="clear_chat"):
+        st.session_state.history=[]; st.session_state.last_sources=[]; st.rerun()
+with right:
+    st.markdown('<div class="voice-card"><div class="panel-title">🎙 Assistant vocal</div><div class="muted">Posez votre question à l’oral</div><div class="wave">▁▂▃▅▇▅▃▂▅▇▆▃▂▁</div></div>',unsafe_allow_html=True)
+    st.selectbox("Langue de conversation",["Français","Wolof","English"],key="language",format_func=lambda x:{"Français":"🇫🇷  Français","Wolof":"🇸🇳  Wolof","English":"🇬🇧  English"}[x])
+    st.markdown('<div class="muted">ENREGISTREMENT VOCAL</div>',unsafe_allow_html=True)
+    audio=st.audio_input("Enregistrer votre question",key="voice_input")
+    if audio is not None:
+        st.audio(audio)
+        if st.button("📝 Transcrire le message",use_container_width=True):
             try:
                 with st.spinner("Transcription en cours..."):
-                    texte = transcrire_audio(audio.getvalue(), getattr(audio, "type", None) or "audio/wav",
-                                             st.session_state.langue_chat)
-                if texte:
-                    st.session_state["texte_audio"] = texte
-                    st.session_state["audio_pret"] = True
-                else:
-                    st.warning("Aucune parole détectée. Réessayez dans un endroit calme.")
-            except Exception as e:
-                st.error("La transcription a échoué. Réessayez dans un instant ou écrivez votre question dans le champ de texte.")
-                st.session_state.erreur_chat = "Transcription : " + repr(e)
+                    st.session_state.transcript=transcribe_audio(audio.getvalue(),getattr(audio,"type",None) or "audio/wav",st.session_state.language)
+                st.session_state.audio_ready=True
+            except Exception as e: st.error(f"Transcription impossible : {e}")
+    if st.session_state.audio_ready:
+        st.text_area("Transcription modifiable",key="transcript")
+        if st.button("➤ Envoyer la transcription",type="primary",use_container_width=True):
+            q=st.session_state.transcript.strip()
+            if q: st.session_state.pending_question=q; st.session_state.audio_ready=False; st.session_state.transcript=""; process_pending(); st.rerun()
+    st.markdown('<div class="footer-note">🛡️ <b>Information importante</b><br>RadiologyAI fournit des informations générales. Il ne réalise pas de diagnostic et ne remplace pas l’avis d’un professionnel de santé.</div>',unsafe_allow_html=True)
 
-        if st.session_state.get("audio_pret"):
-            st.text_area("Texte reconnu (modifiable avant envoi)", key="texte_audio", height=110)
-            st.button("📨 Envoyer à HospitalAI", key="btn_envoyer_audio", type="primary",
-                      use_container_width=True, on_click=envoyer_transcription)
+st.markdown('<div style="text-align:center;color:#789bb8;font-size:11px;padding:20px">RadiologyAI · Prototype de démonstration · '+html.escape(HOSPITAL)+'</div>',unsafe_allow_html=True)
 
-    # ---------------- TEXTE ----------------
-    question = st.chat_input("Posez votre question ici...")
-    if not question and st.session_state.pending:
-        question, st.session_state.pending = st.session_state.pending, None
-
-    if question and question.strip():
-        st.session_state.historique.append(
-            {"role": "user", "content": question.strip(), "heure": datetime.now().strftime("%H:%M")})
-        st.session_state.a_repondre = question.strip()
-        st.rerun()
-
-    if st.session_state.a_repondre:
-        q = st.session_state.a_repondre
-        try:
-            res = S["AGENT"].invoke({
-                "question": q,
-                "langue": st.session_state.langue_chat,
-                "historique": st.session_state.historique[:-1],
-                "contexte": "",
-                "reponse": "",
-            })
-            reponse = res.get("reponse") or "Je n'ai pas réussi à produire une réponse."
-        except Exception as e:
-            reponse = "Désolé, une erreur est survenue pendant la génération de la réponse."
-            st.session_state.erreur_chat = repr(e)
-        st.session_state.historique.append(
-            {"role": "assistant", "content": reponse, "heure": datetime.now().strftime("%H:%M")})
-        st.session_state.a_repondre = None
-        st.rerun()
-
-    if st.session_state.historique:
-        if st.button("🗑️ Effacer la conversation"):
-            st.session_state.historique = []
-            st.session_state.thread_id = str(uuid.uuid4())
-            st.rerun()
-
-
-# ============================================================
-# AUTRES PAGES
-# ============================================================
-def page_rendezvous():
-    entete()
-    st.subheader("📅 Demande de rappel / rendez-vous")
-    st.info("Ce formulaire enregistre une demande localement. Il ne confirme pas un rendez-vous et n'envoie pas automatiquement une notification au personnel.")
-    with st.form("form_rdv"):
-        nom = st.text_input("Nom et prénom")
-        tel = st.text_input("Téléphone")
-        motif = st.text_area("Motif de la demande")
-        ok = st.form_submit_button("Enregistrer ma demande", use_container_width=True)
-    if ok:
-        if not nom.strip() or not tel.strip() or not motif.strip():
-            st.warning("Veuillez renseigner tous les champs.")
-        else:
-            try:
-                enregistrer_demande(nom, tel, motif)
-                st.success("Votre demande a été enregistrée. Elle devra être consultée par le personnel.")
-            except Exception:
-                st.error("Impossible d'enregistrer la demande pour le moment.")
-
-
-def page_services():
-    entete()
-    st.subheader("🩻 Services hospitaliers")
-    st.write("Retrouvez les services décrits dans la documentation de l'établissement.")
-    st.button("Interroger l'assistant sur les services", on_click=poser,
-              args=("Quels sont les services disponibles dans l'hôpital ?",))
-
-
-def page_faq():
-    entete()
-    st.subheader("❓ Questions fréquentes")
-    for q in ["Quels sont les services de l'hôpital ?", "Comment préparer une demande de rendez-vous ?",
-              "Comment contacter l'hôpital ?", "Quels documents dois-je apporter lors d'une consultation ?"]:
-        with st.expander(q):
-            st.write("Pour une réponse adaptée aux informations disponibles, utilisez l'assistant HospitalAI.")
-            st.button("Demander à l'assistant", key="faq_" + q, on_click=poser, args=(q,))
-
-
-def page_diagnostic():
-    entete()
-    st.subheader("🔧 Diagnostic technique")
-
-    def ligne(nom, ok, detail=""):
-        (st.success if ok else st.error)(f"{'✅' if ok else '❌'} {nom} — {'opérationnel' if ok else 'indisponible'}")
-        if detail:
-            st.caption(str(detail))
-
-    ligne("Serveur Ollama", S["OLLAMA_OK"], S["OLLAMA_ERREUR"] or OLLAMA_URL)
-    ligne("Clé Gemini (chat + vocal)", S["GEMINI_OK"], "Principal : " + MODELE_GEMINI + " | Secours : " + (MODELE_GEMINI_SECOURS or "aucun"))
-    ligne("Modèle Gemma (secours)", S["GEMMA_OK"], MODELE_CHAT)
-    ligne("Modèle BGE-M3", S["BGE_OK"], MODELE_EMBED)
-    if MODELE_WOLOF_OLLAMA:
-        ligne("Modèle wolof (Ollama)", S["WOLOF_OK"], MODELE_WOLOF_OLLAMA)
-    else:
-        st.info("Wolof : pas de modèle dédié configuré, Gemini est utilisé (qualité limitée).")
-    ligne("Connexion Qdrant", S["QDRANT_OK"], S["QDRANT_ERREUR"])
-    ligne("Graphe LangGraph", S["AGENT_OK"], S["AGENT_ERREUR"])
-    st.divider()
-    st.write("Collection :", COLLECTION)
-    st.write("Nombre de vecteurs :", S["POINTS"])
-    st.write("Modèle d'embedding :", MODELE_EMBED)
-    if st.session_state.get("erreur_chat"):
-        st.warning("Dernière erreur de l'assistant :")
-        st.code(st.session_state.erreur_chat)
-    q = st.text_input("Question de test", value="Quels services sont disponibles dans l'hôpital ?")
-    if st.button("Tester Qdrant", use_container_width=True):
-        if not S["QDRANT_OK"]:
-            st.error("Qdrant n'est pas connecté.")
-        else:
-            try:
-                docs = S["VECTORSTORE"].similarity_search(q, k=K)
-                st.success(f"{len(docs)} document(s) retrouvé(s).")
-                for i, d in enumerate(docs, 1):
-                    with st.expander(f"Document {i}"):
-                        st.write(d.page_content[:2500])
-                        st.json(d.metadata)
-            except Exception as e:
-                st.error("Échec de la recherche vectorielle.")
-                st.code(repr(e))
-    if st.button("🔄 Réinitialiser les services"):
-        st.cache_resource.clear()
-        st.rerun()
-
-
-def page_apropos():
-    entete()
-    st.subheader("ℹ️ À propos de HospitalAI")
-    st.write("HospitalAI est un prototype d'assistant numérique destiné à faciliter l'accès aux informations hospitalières.")
-    st.markdown("- **Streamlit** : interface utilisateur\n- **Gemini** : réponses (français, anglais, wolof) et transcription vocale\n- **Gemma 4 (Ollama)** : modèle de secours\n- **BGE-M3** : embeddings multilingues\n- **Qdrant** : base vectorielle\n- **LangGraph** : orchestration RAG")
-    st.warning("Prototype d'information : pas de diagnostic médical, ne remplace pas l'avis d'un professionnel de santé.")
-
-
-def page_contact():
-    entete()
-    st.subheader("✉️ Contact")
-    st.write(NOM_HOPITAL)
-    st.info("Les coordonnées officielles doivent être renseignées et vérifiées par l'établissement avant la mise en production.")
-
-
-PAGES_FONCTIONS = {"Accueil": page_accueil, "Assistant IA": page_assistant, "Mes rendez-vous": page_rendezvous,
-                   "Services": page_services, "FAQ": page_faq, "Diagnostic": page_diagnostic,
-                   "À propos": page_apropos, "Contact": page_contact}
-PAGES_FONCTIONS.get(st.session_state.page, page_accueil)()
-
-afficher_html("""<div class="footer">HospitalAI — Prototype d'assistance numérique hospitalière<br>
-Les réponses générées doivent être vérifiées par le personnel compétent.</div>""")
