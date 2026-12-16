@@ -27,10 +27,10 @@ GEMINI_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 MODEL_GEMINI = os.getenv("MODELE_GEMINI", "gemini-flash-latest")
 MODEL_GEMINI_BACKUP = os.getenv("MODELE_GEMINI_SECOURS", "gemini-flash-lite-latest")
 MODEL_EMBED = os.getenv("MODELE_EMBED", "bge-m3")
-MODEL_CHAT = os.getenv("MODELE_CHAT", "gemma4:e4b")
+MODEL_CHAT = os.getenv("MODELE_CHAT", "gemma3:4b")
 MODEL_WOLOF = os.getenv("MODELE_WOLOF_OLLAMA", "").strip()
 COLLECTION = os.getenv("COLLECTION", "radiologiehospital")
-TOP_K = int(os.getenv("TOP_K", "4"))
+TOP_K = int(os.getenv("TOP_K", "3"))
 
 # ----------------------------- VISUAL ASSETS -----------------------------
 APP_DIR = Path(__file__).resolve().parent
@@ -151,10 +151,12 @@ def ollama_status():
 def ollama_stream(system_prompt, prompt, language):
     model = MODEL_WOLOF if (language == "Wolof" and MODEL_WOLOF) else MODEL_CHAT
     payload = {"model": model, "stream": True, "keep_alive": "30m",
-               "options": {"num_predict": 600, "temperature": 0.3},
+               "options": {"num_predict": 900, "temperature": 0.3, "num_ctx": 4096},
                "messages": [{"role": "system", "content": system_prompt},
                             {"role": "user", "content": prompt}]}
-    with requests.post(OLLAMA_URL + "/api/chat", json=payload, stream=True, timeout=(5, 120)) as r:
+    if "gemma4" in model:
+        payload["think"] = False  # évite la phase de réflexion, très lente
+    with requests.post(OLLAMA_URL + "/api/chat", json=payload, stream=True, timeout=(5, 240)) as r:
         r.raise_for_status()
         for line in r.iter_lines():
             if not line:
@@ -164,6 +166,8 @@ def ollama_stream(system_prompt, prompt, language):
             if t:
                 yield t
             if d.get("done"):
+                if d.get("done_reason") == "length":
+                    yield "\n\n(Réponse raccourcie : posez une question plus précise pour avoir la suite.)"
                 break
 
 def llm_stream(system_prompt, prompt, language):
@@ -172,7 +176,7 @@ def llm_stream(system_prompt, prompt, language):
     if GEMINI_KEY:
         from google.genai import types
         client = get_gemini_client()
-        cfg = types.GenerateContentConfig(system_instruction=system_prompt, temperature=0.3, max_output_tokens=800)
+        cfg = types.GenerateContentConfig(system_instruction=system_prompt, temperature=0.3, max_output_tokens=1500)
         for model in gemini_chain():
             if not _available(model):
                 errors.append(f"{model}: indisponible")
@@ -262,7 +266,7 @@ def answer_stream(question, language, history):
         "Wolof": "Réponds en wolof sénégalais simple, en alphabet latin. Si tu n'es pas certain d'une traduction, indique-le et ajoute un bref résumé en français.",
         "English": "Answer exclusively in English."}
     system = f"""Tu es RadiologyAI, assistant d'information du service de radiologie de {HOSPITAL}. {lang_rules[language]}
-RÈGLES : informations propres à l'établissement uniquement depuis les sources; si les sources sont absentes ou insuffisantes, dis-le clairement. Ne pose jamais de diagnostic, ne prescris aucun traitement et n'interprète pas une image médicale. Pour urgence ou symptômes graves, recommande de contacter immédiatement les urgences ou un professionnel de santé. Ne remplace jamais un professionnel de santé. Réponds clairement, avec empathie et de façon concise.
+RÈGLES : informations propres à l'établissement uniquement depuis les sources; si les sources sont absentes ou insuffisantes, dis-le clairement. Ne pose jamais de diagnostic, ne prescris aucun traitement et n'interprète pas une image médicale. Pour urgence ou symptômes graves, recommande de contacter immédiatement les urgences ou un professionnel de santé. Ne remplace jamais un professionnel de santé. Réponds clairement et avec empathie, en 150 mots maximum, avec des puces courtes. Termine toujours tes phrases.
 DOCUMENTS RÉCUPÉRÉS :\n{context}"""
     ok_hist = [m for m in history if not m.get("error")][-3:]
     recent = "\n".join(f"{m['role']}: {m['content'][:500]}" for m in ok_hist)
@@ -368,7 +372,10 @@ def header():
     st.markdown('''<div class="feature-row"><div class="feature"><span class="ico">▣</span><div><b>Assistant IA</b><small>Conversation texte & voix</small></div></div><div class="feature"><span class="ico">◉</span><div><b>Recherche documentaire</b><small>RAG · Documents du service</small></div></div><div class="feature"><span class="ico">⌁</span><div><b>Français · Wolof · English</b><small>Interface multilingue</small></div></div></div>''', unsafe_allow_html=True)
 
 def bot_bubble(text, t=""):
-    safe = html.escape(text).replace("\n", "<br>")
+    safe = html.escape(text)
+    safe = re.sub(r"(?m)^\s*[\*\-]\s+", "• ", safe)          # puces markdown -> •
+    safe = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", safe)      # **gras** -> <b>
+    safe = safe.replace("*", "").replace("\n", "<br>")       # astérisques restants supprimés
     return f'<div class="bubble bot"><span class="bot-label">✦ ASSISTANT IA</span><br>{safe}<span class="meta">{t}</span></div>'
 
 def render_chat():
